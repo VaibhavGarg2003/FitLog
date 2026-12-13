@@ -19,6 +19,7 @@ import { listReportsForReview } from "@/lib/repositories/social.repository";
 import { listBetaInvites } from "@/lib/repositories/beta-invite.repository";
 import { ReportReviewForm } from "./_components/report-review-form";
 import { InviteManager } from "./_components/invite-manager";
+import { LegalHoldButton } from "./_components/legal-hold-button";
 
 export const metadata: Metadata = { title: "Admin", robots: { index: false } };
 
@@ -67,6 +68,7 @@ export default async function AdminPage() {
               </blockquote>
             )}
             <ReportReviewForm reportId={report.id} />
+            <LegalHoldButton reportId={report.id} held={report.legalHold} />
           </article>
         ))}
       </section>
@@ -85,7 +87,9 @@ export default async function AdminPage() {
                 <span className="text-text-muted">
                   {" "}
                   ({report.reviewedAt?.toLocaleDateString("en-IN")})
-                </span>
+                </span>{" "}
+                {report.legalHold && <strong className="text-text-primary">· on hold </strong>}
+                <LegalHoldButton reportId={report.id} held={report.legalHold} />
               </li>
             ))}
           </ul>

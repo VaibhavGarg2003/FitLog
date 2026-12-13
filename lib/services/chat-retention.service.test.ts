@@ -21,6 +21,9 @@ vi.mock("@/lib/repositories/password-reset.repository", () => ({
 vi.mock("@/lib/repositories/nutrition.repository", () => ({
   deleteMealLogRequestsBefore: vi.fn().mockResolvedValue(0),
 }));
+vi.mock("@/lib/repositories/account.repository", () => ({
+  deleteAccountRecordsBefore: vi.fn().mockResolvedValue(0),
+}));
 
 import { runChatRetention } from "./chat-retention.service";
 

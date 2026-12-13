@@ -16,6 +16,7 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/utils/constants";
 import {
   AI_PROVIDERS,
+  ACCOUNT_RECORD_RETENTION_DAYS,
   BACKUP_RETENTION_DAYS,
   MIN_AGE,
   OPERATOR_COUNTRY,
@@ -220,7 +221,10 @@ export default function PrivacyPage() {
         </div>
         <p>
           When you delete your account, your profile and everything you logged are
-          removed from the live database straight away. Chats you were part of are
+          removed from the live database straight away. Only your email, name and
+          sign-up date are kept, for {ACCOUNT_RECORD_RETENTION_DAYS} days, because
+          India’s IT Rules require platforms to keep registration details for
+          that long; then they are deleted too. Chats you were part of are
           removed for both people. A report someone made about you, or that you
           made, is kept with the link to your account removed until its own time
           limit, because the law can require such records to be preserved.

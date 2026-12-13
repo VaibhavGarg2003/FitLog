@@ -30,6 +30,7 @@
  */
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
+import { apiNeedsMembership, isMember } from "@/lib/auth/member";
 import {
   ACCOUNT_CHANGED_HEADER,
   isExpectedUserMismatch,
@@ -100,6 +101,23 @@ export async function proxy(request: NextRequest) {
     return response;
   };
 
+  // Step 2b: Maintenance mode (MAINTENANCE_MODE=true on Vercel) — every API
+  // write answers 503 while the database is being restored, so nothing is
+  // written between the backup and the end of the restore. Reads, signing in
+  // and signing out keep working. (docs/BACKUP_AND_RESTORE.md)
+  if (
+    process.env.MAINTENANCE_MODE === "true" &&
+    pathname.startsWith("/api/") &&
+    !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+    pathname !== "/api/auth/login" &&
+    pathname !== "/api/auth/logout"
+  ) {
+    return NextResponse.json(
+      { error: "FitLog is under maintenance. Please try again shortly." },
+      { status: 503, headers: { "Retry-After": "600" } }
+    );
+  }
+
   // Step 3a: A tab may only act as the account it was opened for
   // (lib/utils/expected-user.ts). Checked here once for every API route.
   if (
@@ -113,7 +131,22 @@ export async function proxy(request: NextRequest) {
     );
   }
 
-  // Step 3: Enforce auth rules
+  // Step 3b: Business APIs are for members only — people who finished
+  // onboarding (invite, 18+, consent). A bare Supabase account is not enough
+  // (lib/auth/member.ts).
+  if (
+    pathname.startsWith("/api/") &&
+    user?.sub &&
+    apiNeedsMembership(pathname) &&
+    !(await isMember(user.sub))
+  ) {
+    return NextResponse.json(
+      { code: "NOT_A_MEMBER", error: "Finish setting up your FitLog account first." },
+      { status: 403 }
+    );
+  }
+
+  // Step 3c: Page auth rules
   if (isProtectedRoute && !user) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";

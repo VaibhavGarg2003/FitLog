@@ -14,8 +14,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE fitlog_migrate IN SCHEMA public
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM fitlog_backup;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM fitlog_backup;
 REVOKE ALL ON SCHEMA public FROM fitlog_backup;
-REVOKE ALL ON auth.users, auth.identities FROM fitlog_backup;
-REVOKE ALL ON SCHEMA auth FROM fitlog_backup;
+DROP VIEW IF EXISTS private.backup_auth_users, private.backup_auth_identities;
+REVOKE ALL ON SCHEMA private FROM fitlog_backup;
 
 DROP ROLE IF EXISTS fitlog_backup;
 

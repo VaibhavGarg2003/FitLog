@@ -5,8 +5,8 @@
 # accidental delete or a lost project would otherwise be permanent.
 #
 # WHAT: every night, dump the production database with the read-only
-# fitlog_backup role (db/roles/006_backup_role.sql), check the dump is
-# readable, encrypt it with `age` to the owner's PUBLIC key, and keep it as a
+# fitlog_backup role (db/roles/006_backup_role.sql) from ONE consistent
+# snapshot (scripts/backup-dump.sh), check the dump is readable, encrypt it with `age` to the owner's PUBLIC key, and keep it as a
 # workflow artifact for 14 days. Only the owner's PRIVATE key (kept offline,
 # never in GitHub) can decrypt it, so the artifact is safe even though this
 # repository is public. Restore steps: docs/BACKUP_AND_RESTORE.md.
@@ -58,42 +58,26 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-17 age
           /usr/lib/postgresql/17/bin/pg_dump --version
 
-      - name: Dump, verify, encrypt
+      - name: Checkout (for scripts/backup-dump.sh)
+        uses: actions/checkout@v4
+
+      - name: Dump (one snapshot), verify, encrypt
         env:
           BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
           BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
         run: |
           set -euo pipefail
           umask 077
-          PG=/usr/lib/postgresql/17/bin
           stamp=$(date -u +%Y-%m-%dT%H%MZ)
           work=$(mktemp -d)
 
-          # 1. The app's data: schema + rows of the public schema.
-          "$PG/pg_dump" "$BACKUP_DATABASE_URL" --format=custom --compress=9 \
-            --schema=public --no-owner --no-privileges \
-            --file="$work/public.dump"
+          # public.dump + auth_users.csv + auth_identities.csv, all read from
+          # ONE database snapshot, checked before we keep them.
+          PG_BIN=/usr/lib/postgresql/17/bin bash scripts/backup-dump.sh "$BACKUP_DATABASE_URL" "$work"
 
-          # 2. Logins: rows of auth.users + auth.identities (the auth schema
-          #    itself belongs to Supabase and exists in every project).
-          "$PG/pg_dump" "$BACKUP_DATABASE_URL" --format=custom --compress=9 \
-            --data-only --table=auth.users --table=auth.identities \
-            --file="$work/auth.dump"
-
-          # 3. Prove both dumps are readable and non-trivial BEFORE keeping them.
-          "$PG/pg_restore" --list "$work/public.dump" > "$work/public.list"
-          "$PG/pg_restore" --list "$work/auth.dump" > /dev/null
-          tables=$(grep -c " TABLE DATA public " "$work/public.list" || true)
-          echo "Tables with data in the dump: $tables"
-          if [ "$tables" -lt 20 ]; then
-            echo "::error::Only $tables tables dumped — expected the full schema. Not keeping this backup."
-            exit 1
-          fi
-
-          # 4. Bundle + encrypt. Plaintext never leaves this runner.
-          tar -C "$work" -cf "$work/fitlog-$stamp.tar" public.dump auth.dump
-          age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" \
-            --output "fitlog-backup-$stamp.tar.age" "$work/fitlog-$stamp.tar"
+          # Bundle + encrypt. Plaintext never leaves this runner.
+          tar -C "$work" -cf "$work/fitlog-$stamp.tar" public.dump auth_users.csv auth_identities.csv
+          age --encrypt --recipient "$BACKUP_AGE_RECIPIENT"             --output "fitlog-backup-$stamp.tar.age" "$work/fitlog-$stamp.tar"
           rm -rf "$work"
 
           ls -l fitlog-backup-*.tar.age

@@ -37,7 +37,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthUserId } from "@/lib/supabase/server";
 import { ALREADY_LOGGED_MEAL, parseMealText } from "@/lib/services/ai.service";
-import { mealRequestAlreadyLogged } from "@/lib/repositories/nutrition.repository";
+import { beginMealRequest, releaseMealRequest } from "@/lib/repositories/nutrition.repository";
 import { checkMealParserLimit } from "@/lib/middleware/rate-limit";
 import { parseMealRequestSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
@@ -76,18 +76,26 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // 2b. A retry of a meal that already logged (its response was lost): answer
-  //     at once — no second AI call, no second meal.
-  if (
-    parsed.data.requestId &&
-    (await mealRequestAlreadyLogged(userId, parsed.data.requestId))
-  ) {
-    return NextResponse.json(ALREADY_LOGGED_MEAL, { status: 200 });
+  // 2b. Claim this meal BEFORE any AI call. A retry of a meal that already
+  //     logged (its response was lost) is answered at once; a duplicate that
+  //     arrives while the first copy is still running waits for it instead of
+  //     calling the AI again.
+  const { requestId } = parsed.data;
+  if (requestId) {
+    const claim = await beginMealRequest(userId, requestId);
+    if (claim === "done") return NextResponse.json(ALREADY_LOGGED_MEAL, { status: 200 });
+    if (claim === "in-progress") {
+      return NextResponse.json(
+        { code: "IN_PROGRESS", error: "This meal is still being logged. Check your list in a moment." },
+        { status: 409 }
+      );
+    }
   }
 
   // 3. Rate limit check — only valid requests spend a token
   const rateLimit = await checkMealParserLimit(userId);
   if (rateLimit.limited) {
+    if (requestId) await releaseMealRequest(userId, requestId);
     return NextResponse.json(
       {
         error: "Daily AI limit reached. Please use the manual food search.",
@@ -105,11 +113,13 @@ export async function POST(request: NextRequest) {
       parsed.data.text,
       parsed.data.mealType,
       parsed.data.date,
-      parsed.data.requestId
+      requestId
     );
 
     return NextResponse.json(result, { status: result.alreadyLogged ? 200 : 201 });
   } catch (error: unknown) {
+    // Nothing was logged: free the claim so the user can simply try again.
+    if (requestId) await releaseMealRequest(userId, requestId).catch(() => {});
     // UserFacingError family → its status + message; unknown errors →
     // Sentry + generic message + correlation ID. Never leak internals.
     return handleRouteError(error, "POST /api/ai/parse-meal");

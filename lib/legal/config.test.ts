@@ -67,3 +67,13 @@ describe("legal constants", () => {
     }
   });
 });
+
+describe("effective date", () => {
+  it("is the version date written out, so the two never disagree", async () => {
+    const { LEGAL_EFFECTIVE_DATE, LEGAL_VERSION } = await import("./config");
+    const [year, month, day] = LEGAL_VERSION.split("-").map(Number);
+    const months = ["January", "February", "March", "April", "May", "June", "July",
+      "August", "September", "October", "November", "December"];
+    expect(LEGAL_EFFECTIVE_DATE).toBe(`${day} ${months[month - 1]} ${year}`);
+  });
+});

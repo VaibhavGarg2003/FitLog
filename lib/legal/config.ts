@@ -17,8 +17,11 @@
 /** Version of the Terms + Privacy Policy a user agrees to. A calendar day. */
 export const LEGAL_VERSION = "2026-12-13";
 
-/** The same day, written for people. Keep in step with LEGAL_VERSION. */
-export const LEGAL_EFFECTIVE_DATE = "12 November 2026";
+/** The version written out for people, derived so the two can never disagree. */
+export const LEGAL_EFFECTIVE_DATE = new Date(`${LEGAL_VERSION}T00:00:00Z`).toLocaleDateString(
+  "en-GB",
+  { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }
+);
 
 /**
  * Minimum age to use the app.
@@ -153,6 +156,13 @@ export const CHAT_MESSAGE_RETENTION_DAYS = 90;
  * platforms to preserve records of removed content.
  */
 export const CHAT_REPORT_RETENTION_DAYS = 180;
+/**
+ * After an account is deleted, its registration details (email, name, sign-up
+ * date) are kept this long — India's IT Rules 2021, rule 3(1)(h) — and then
+ * deleted by the nightly job. Everything else is deleted at once.
+ */
+export const ACCOUNT_RECORD_RETENTION_DAYS = 180;
+
 /** How long the nightly encrypted database backups are kept (B5). */
 export const BACKUP_RETENTION_DAYS = 14;
 
@@ -162,12 +172,16 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     kept: "Until you delete them or delete your account",
   },
   {
+    data: "Your email, name and sign-up date, after you delete your account",
+    kept: `${ACCOUNT_RECORD_RETENTION_DAYS} days (required by India's IT Rules), then deleted automatically`,
+  },
+  {
     data: "Chat messages",
     kept: `${CHAT_MESSAGE_RETENTION_DAYS} days, then deleted automatically`,
   },
   {
     data: "Reports you make about another user (with a copy of the reported message)",
-    kept: `Until reviewed, then ${CHAT_REPORT_RETENTION_DAYS} days, then deleted automatically`,
+    kept: `Until reviewed, then ${CHAT_REPORT_RETENTION_DAYS} days, then deleted automatically (longer only if needed for a legal claim or a request from the authorities)`,
   },
   {
     data: "Shared workout links",

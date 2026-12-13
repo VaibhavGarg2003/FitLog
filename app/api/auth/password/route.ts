@@ -77,7 +77,8 @@ export async function POST(request: Request) {
     }
   }
 
-  const result = await applyNewPassword(supabase, password);
+  // currentPassword is undefined for a first password (ADD mode).
+  const result = await applyNewPassword(supabase, password, currentPassword);
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

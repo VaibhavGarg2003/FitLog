@@ -85,6 +85,11 @@ export const step1Schema = z.object({
   acceptedLegal: z.literal(true, {
     error: "Please agree to the Terms and Privacy Policy to continue",
   }),
+  // The version of the documents shown when the box was ticked. The server
+  // records agreement only if it is the CURRENT version (api/onboarding), so
+  // a wizard left open across a policy update cannot agree to documents the
+  // person never saw. Optional here only so older saved progress still parses.
+  legalVersion: z.string().max(20).optional(),
 });
 
 // ── Step 2: Body Measurements ────────────────────

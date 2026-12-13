@@ -51,6 +51,8 @@ describe("POST /api/auth/password (change)", () => {
     });
     // The throwaway session from the check is closed straight away.
     expect(bareSignOut).toHaveBeenCalledWith({ scope: "local" });
+    // And Supabase gets the current password too, to enforce it itself.
+    expect(applyNewPassword).toHaveBeenCalledWith(expect.anything(), "a brand new passphrase", "old one");
   });
 
   it("a failed human check is not reported as a wrong password", async () => {

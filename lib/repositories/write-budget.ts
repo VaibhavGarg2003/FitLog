@@ -11,12 +11,15 @@
  * two workouts — so nobody honest ever meets them. They exist to stop runaway
  * scripts, not people.
  *
- * Counting is by rows created in the last 24 hours, checked before the
- * insert. Two requests racing at the very edge can both pass; overshooting a
- * runaway-protection limit by one is harmless, and it keeps the check cheap
- * (one indexed count, no extra table).
+ * Counting is by rows created in the last 24 hours, inside the same
+ * transaction as the insert, AFTER taking a per-account lock for that kind
+ * of row (lockWriteBudget). Without the lock, forty requests fired at once
+ * all counted "19 of 20" and all inserted (Codex review, launch round 1);
+ * with it they queue, and each one counts the rows the previous one wrote.
+ * The lock is per account and per kind, so nobody else ever waits on it.
  */
 
+import type { Prisma } from "@prisma/client";
 import { TooManyRequestsError } from "@/lib/utils/errors";
 
 export const DAILY_WRITE_LIMITS = {
@@ -41,6 +44,22 @@ export const TOTAL_LIMITS = {
 } as const;
 
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+
+export type BudgetKind = keyof typeof DAILY_WRITE_LIMITS;
+
+/**
+ * Serialise this account's writes of one kind until the transaction ends.
+ * The key format is shared with the Django share service (templates copied
+ * from a shared link): `fitlog:write-budget:<kind>:<userId>`.
+ */
+export async function lockWriteBudget(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  kind: BudgetKind
+): Promise<void> {
+  const key = `fitlog:write-budget:${kind}:${userId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+}
 
 /** Rows newer than this count towards today's budget. */
 export const budgetWindowStart = (now = new Date()) => new Date(now.getTime() - ONE_DAY_MS);

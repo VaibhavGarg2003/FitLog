@@ -55,9 +55,15 @@ export function scrubEvent<T extends Event>(event: T): T {
   return event;
 }
 
-/** Options every runtime (browser, Node, Edge) shares. */
+/**
+ * Options every runtime (browser, Node, Edge) shares.
+ *
+ * Errors only: performance tracing is OFF. Traces carry span data (URLs,
+ * timings, attributes) from every request, which is more data than fixing
+ * bugs needs and harder to scrub completely (Codex review, launch round 1).
+ */
 export const sharedSentryOptions = {
-  tracesSampleRate: 0.1,
+  tracesSampleRate: 0,
   sendDefaultPii: false,
   enabled: process.env.NODE_ENV === "production",
   beforeSend: scrubEvent,

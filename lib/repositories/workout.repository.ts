@@ -46,6 +46,7 @@ import {
   DAILY_WRITE_LIMITS,
   assertWithinBudget,
   budgetWindowStart,
+  lockWriteBudget,
 } from "@/lib/repositories/write-budget";
 import {
   ConflictError,
@@ -123,6 +124,7 @@ async function touchSessionActivity(tx: Tx, sessionId: string): Promise<void> {
 // ── Daily write budgets (lib/repositories/write-budget.ts) ──────────────────
 
 async function assertSessionBudget(tx: Tx, userId: string): Promise<void> {
+  await lockWriteBudget(tx, userId, "workoutSessions");
   const used = await tx.workoutSession.count({
     where: { userId, createdAt: { gte: budgetWindowStart() } },
   });
@@ -130,6 +132,7 @@ async function assertSessionBudget(tx: Tx, userId: string): Promise<void> {
 }
 
 async function assertSetBudget(tx: Tx, userId: string, adding: number): Promise<void> {
+  await lockWriteBudget(tx, userId, "workoutSets");
   const used = await tx.exerciseSet.count({
     where: { session: { userId }, createdAt: { gte: budgetWindowStart() } },
   });
@@ -147,16 +150,18 @@ export async function createSession(
     splitType?: "PPL" | "UPPER_LOWER" | "BRO" | "FULL_BODY" | "CUSTOM";
   }
 ) {
-  await assertSessionBudget(prisma, userId);
-  return prisma.workoutSession.create({
-    data: {
-      userId,
-      date: new Date(data.date),
-      mode: data.mode,
-      splitType: data.splitType,
-      status: "IN_PROGRESS",
-      startedAt: data.mode === "LIVE" ? new Date() : null,
-    },
+  return prisma.$transaction(async (tx) => {
+    await assertSessionBudget(tx, userId);
+    return tx.workoutSession.create({
+      data: {
+        userId,
+        date: new Date(data.date),
+        mode: data.mode,
+        splitType: data.splitType,
+        status: "IN_PROGRESS",
+        startedAt: data.mode === "LIVE" ? new Date() : null,
+      },
+    });
   });
 }
 

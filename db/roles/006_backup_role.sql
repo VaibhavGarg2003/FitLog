@@ -5,30 +5,36 @@
 -- WHAT THIS SOLVES
 -- ────────────────
 -- Supabase's free plan gives no restorable backups. The nightly GitHub
--- Actions job (.github/workflows/backup.yml) dumps the database, encrypts it
--- and keeps 14 days of copies. It needs a login that can READ everything it
--- dumps and change nothing — never the break-glass `postgres` credential.
+-- Actions job (.github/workflows/backup.yml → scripts/backup-dump.sh) dumps
+-- the database, encrypts it and keeps 14 days of copies. It needs a login that
+-- can READ everything it dumps and change nothing — never the break-glass
+-- `postgres` credential.
 --
 -- fitlog_backup gets:
---   schema public          SELECT on every table and sequence (now and future)
---   auth.users,            SELECT — accounts and Google links, so a restore
---   auth.identities        brings people's logins back, not just their data
+--   schema public     SELECT on every table and sequence (now and future)
+--   private.backup_auth_users / private.backup_auth_identities
+--                     read-only VIEWS of auth.users / auth.identities, so a
+--                     restore brings people's logins back, not just their data
+--
+-- WHY VIEWS FOR THE AUTH TABLES: on hosted Supabase, `postgres` cannot grant
+-- USAGE on the `auth` schema to another role (the GRANT only warns — see the
+-- note in 001 and Supabase's KB). A view owned by `postgres` reads auth.users
+-- with postgres' rights, and fitlog_backup only needs SELECT on the view and
+-- USAGE on `private`, both of which postgres CAN grant.
 --
 -- BYPASSRLS like the other app roles: every public table has deny-all RLS
 -- (zero policies), and pg_dump refuses to dump a table whose rows RLS would
 -- hide. It can still only READ what the grants below allow.
 --
 -- HOW TO RUN — as `postgres` (SQL editor: replace :'backup_password' with a
--- quoted password; see DEPLOY steps in docs/BACKUP_AND_RESTORE.md):
+-- quoted password; see docs/BACKUP_AND_RESTORE.md):
 --
---   psql "$SUPERUSER_DIRECT_URL" \
---     -v backup_password="$(openssl rand -hex 32)" \
---     -f db/roles/006_backup_role.sql
+--   psql "$SUPERUSER_DIRECT_URL" --     -v backup_password="$(openssl rand -hex 32)" --     -f db/roles/006_backup_role.sql
 --
 -- Then store the SESSION-pooler URL as the GitHub secret BACKUP_DATABASE_URL:
 --   postgresql://fitlog_backup.<project-ref>:<password>@<pooler-host>:5432/postgres
 --
--- Re-runnable: the role is created once; grants are idempotent.
+-- Re-runnable: the role is created once; views and grants are idempotent.
 -- Undo: db/roles/006_backup_role_rollback.sql
 -- ═══════════════════════════════════════════════════════════════════════════
 
@@ -70,8 +76,25 @@ ALTER DEFAULT PRIVILEGES FOR ROLE fitlog_migrate IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE fitlog_migrate IN SCHEMA public
   GRANT SELECT ON SEQUENCES TO fitlog_backup;
 
-GRANT USAGE ON SCHEMA auth TO fitlog_backup;
-GRANT SELECT ON auth.users, auth.identities TO fitlog_backup;
+-- Read-only windows onto the login tables (see WHY VIEWS above). Plain views
+-- (not security_invoker), owned by postgres, so they read with its rights.
+CREATE SCHEMA IF NOT EXISTS private;
+CREATE OR REPLACE VIEW private.backup_auth_users AS SELECT * FROM auth.users;
+CREATE OR REPLACE VIEW private.backup_auth_identities AS SELECT * FROM auth.identities;
+REVOKE ALL ON private.backup_auth_users, private.backup_auth_identities FROM PUBLIC;
+-- Supabase's API roles must never see these, whatever default privileges say.
+DO $$
+DECLARE api_role text;
+BEGIN
+  FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'fitlog_app', 'fitlog_migrate', 'fitlog_django'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+      EXECUTE format(
+        'REVOKE ALL ON private.backup_auth_users, private.backup_auth_identities FROM %I', api_role);
+    END IF;
+  END LOOP;
+END $$;
+GRANT USAGE ON SCHEMA private TO fitlog_backup;
+GRANT SELECT ON private.backup_auth_users, private.backup_auth_identities TO fitlog_backup;
 
 -- ── Verify: reads what it must, writes nothing ──────────────────────────────
 DO $$
@@ -85,20 +108,48 @@ BEGIN
     RAISE EXCEPTION '006 verification failed: % public tables not readable', missing;
   END IF;
 
-  IF NOT has_table_privilege('fitlog_backup', 'auth.users', 'SELECT')
-     OR NOT has_table_privilege('fitlog_backup', 'auth.identities', 'SELECT') THEN
-    RAISE EXCEPTION '006 verification failed: auth tables not readable';
+  -- Schema USAGE is checked explicitly: a table grant is useless without it
+  -- (an earlier draft passed this check while the auth dump would fail).
+  IF NOT has_schema_privilege('fitlog_backup', 'public', 'USAGE')
+     OR NOT has_schema_privilege('fitlog_backup', 'private', 'USAGE') THEN
+    RAISE EXCEPTION '006 verification failed: missing schema USAGE';
+  END IF;
+
+  IF NOT has_table_privilege('fitlog_backup', 'private.backup_auth_users', 'SELECT')
+     OR NOT has_table_privilege('fitlog_backup', 'private.backup_auth_identities', 'SELECT') THEN
+    RAISE EXCEPTION '006 verification failed: auth views not readable';
+  END IF;
+
+  -- The views must read with the OWNER's rights, and the owner must be able to
+  -- read auth.users — otherwise the nightly export would fail at 2 am.
+  IF NOT has_table_privilege(
+       (SELECT viewowner FROM pg_views WHERE schemaname = 'private' AND viewname = 'backup_auth_users'),
+       'auth.users', 'SELECT') THEN
+    RAISE EXCEPTION '006 verification failed: view owner cannot read auth.users';
+  END IF;
+
+  -- The app and API roles must not be able to read the login views.
+  -- (Platform roles that read everything by design, such as Postgres's
+  -- pg_read_all_data and Supabase's internal admin roles, are not checked.)
+  IF EXISTS (
+    SELECT 1 FROM pg_roles r
+    WHERE r.rolname IN ('anon', 'authenticated', 'service_role',
+                        'fitlog_app', 'fitlog_migrate', 'fitlog_django', 'fitlog_deleter')
+      AND (has_table_privilege(r.oid, 'private.backup_auth_users', 'SELECT')
+           OR has_table_privilege(r.oid, 'private.backup_auth_identities', 'SELECT'))
+  ) THEN
+    RAISE EXCEPTION '006 verification failed: another role can read the auth views';
   END IF;
 
   IF EXISTS (
     SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname IN ('public', 'auth') AND c.relkind IN ('r', 'p')
+    WHERE n.nspname IN ('public', 'private', 'auth') AND c.relkind IN ('r', 'p', 'v')
       AND has_table_privilege('fitlog_backup', c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
   ) THEN
     RAISE EXCEPTION '006 verification failed: fitlog_backup can write somewhere';
   END IF;
 
-  RAISE NOTICE '006 verified: fitlog_backup can read public + auth.users/identities and write nothing.';
+  RAISE NOTICE '006 verified: fitlog_backup reads public + the two auth views and writes nothing.';
 END $$;
 
 COMMIT;

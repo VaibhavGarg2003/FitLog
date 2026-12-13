@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
 const updateSession = vi.hoisted(() => vi.fn());
+const isMember = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/middleware", () => ({ updateSession }));
+vi.mock("@/lib/repositories/profile.repository", () => ({ isUserOnboarded: isMember }));
 
 import { proxy } from "@/proxy";
 
@@ -18,7 +20,10 @@ const signedInAs = (sub: string | null) =>
     supabaseResponse: NextResponse.next(),
   });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  isMember.mockResolvedValue(true);
+});
 
 describe("proxy: a tab may only act as its own account", () => {
   it("refuses an API call whose expected user is not the signed-in one", async () => {
@@ -57,5 +62,41 @@ describe("proxy: remembering a shared plan through signup", () => {
     signedInAs(null);
     const res = await proxy(new NextRequest("https://fitlog.test/signup?redirect=/dashboard"));
     expect(res.cookies.get("fitlog_pending_invite")).toBeUndefined();
+  });
+});
+
+describe("proxy: business APIs are for members (finished onboarding)", () => {
+  it("refuses a signed-in non-member on a business API", async () => {
+    signedInAs("bare-supabase-user");
+    isMember.mockResolvedValue(false);
+    const res = await proxy(new NextRequest("https://fitlog.test/api/ai/parse-workout", { method: "POST" }));
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("NOT_A_MEMBER");
+  });
+
+  it("still lets a non-member onboard, sign out, or delete the account", async () => {
+    signedInAs("newcomer");
+    isMember.mockResolvedValue(false);
+    for (const path of ["/api/onboarding", "/api/auth/logout", "/api/account"]) {
+      const res = await proxy(new NextRequest(`https://fitlog.test${path}`, { method: "POST" }));
+      expect(res.status, path).toBe(200);
+    }
+  });
+});
+
+describe("proxy: maintenance mode", () => {
+  it("refuses API writes but allows reads and sign-out", async () => {
+    vi.stubEnv("MAINTENANCE_MODE", "true");
+    try {
+      signedInAs("user-a");
+      const write = await proxy(new NextRequest("https://fitlog.test/api/nutrition/log", { method: "POST" }));
+      expect(write.status).toBe(503);
+      const read = await proxy(new NextRequest("https://fitlog.test/api/nutrition/daily"));
+      expect(read.status).toBe(200);
+      const logout = await proxy(new NextRequest("https://fitlog.test/api/auth/logout", { method: "POST" }));
+      expect(logout.status).toBe(200);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

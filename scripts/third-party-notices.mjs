@@ -38,8 +38,13 @@ const PERMISSIVE = /^(MIT|ISC|0BSD|BSD-2-Clause|BSD-3-Clause|Apache-2\.0|Unlicen
 /**
  * Weak copyleft: fine to USE unmodified as a separate library, which is all
  * this project does. Changes to that library itself would have to be shared.
+ *
+ * EPL-2.0 belongs here with MPL-2.0: both are file-level copyleft (only
+ * modified files of the library itself must be shared). It arrives through
+ * the Prisma CLI's Studio (elkjs, a graph-layout library), a developer tool
+ * that is installed with the CLI but never imported by the app.
  */
-const WEAK_COPYLEFT = /^(LGPL-[\d.]+(-only|-or-later)?|MPL-2\.0)$/;
+const WEAK_COPYLEFT = /^(LGPL-[\d.]+(-only|-or-later)?|MPL-2\.0|EPL-2\.0)$/;
 
 function classify(expression) {
   // SPDX expressions: "A AND B" needs every part to be acceptable, "A OR B"
@@ -112,8 +117,8 @@ function render(packages) {
     "## Notes",
     "",
     weak.length > 0
-      ? `- **LGPL / MPL packages** (${[...new Set(weak.map((pkg) => pkg.name.replace(/-(darwin|linux|linuxmusl|win32|wasm32).*$/, "")))].join(", ")}): used unmodified, as separate libraries. These are the image-processing binaries Next.js loads for image optimisation. Their source is available from their own repositories.`
-      : "- No LGPL or MPL packages.",
+      ? `- **Weak-copyleft packages (LGPL / MPL / EPL)** (${[...new Set(weak.map((pkg) => pkg.name.replace(/-(darwin|linux|linuxmusl|win32|wasm32).*$/, "")))].join(", ")}): used unmodified, as separate libraries — the image-processing binaries Next.js loads for image optimisation, and a graph-layout library inside the Prisma CLI's Studio tool. Their source is available from their own repositories.`
+      : "- No LGPL, MPL or EPL packages.",
     "- **Fonts:** Inter and Outfit, under the SIL Open Font License 1.1, self-hosted by `next/font`.",
     "- **Icons:** Lucide, under the ISC licence.",
     "- The sharing and live-chat service has its own dependencies; see the `fitlog-django` repository.",

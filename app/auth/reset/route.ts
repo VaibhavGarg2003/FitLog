@@ -7,7 +7,9 @@
  *     Works on ANY device (e.g. asked on a laptop, opened on a phone).
  *   • ?code=… — from Supabase's default template (PKCE). Works only in the
  *     same browser that asked for the reset, because only that browser holds
- *     the PKCE verifier cookie.
+ *     the PKCE verifier cookie. Supabase marks that verifier as a RECOVERY
+ *     one when the reset is requested; any other code (e.g. a sign-in code
+ *     replayed here) is refused, so only a real reset link can mint a grant.
  *
  * Either way: verify with Supabase (this signs the user in), record a
  * one-time reset grant, put its token in a cookie scoped to the password
@@ -32,8 +34,13 @@ export async function GET(request: Request) {
     const { error } = await supabase.auth.verifyOtp({ type: "recovery", token_hash: tokenHash });
     verified = !error;
   } else if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    verified = !error;
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    // auth-js returns redirectType at runtime but its TypeScript type omits it.
+    const { redirectType } = data as { redirectType?: string | null };
+    verified = !error && redirectType === "recovery";
+    // A valid code that was NOT a recovery code still signed someone in here;
+    // undo that rather than leave a session this page did not ask for.
+    if (!error && !verified) await supabase.auth.signOut({ scope: "local" });
   }
   if (!verified) return failed;
 

@@ -98,8 +98,16 @@ export async function completeOnboarding(
 
   // 2. Build the goal row when the user set a REAL target (not Maintain and
   //    not skipped). A different target weight is what makes a goal meaningful.
+  //
+  //    The goal TYPE follows the weights, exactly as in Settings
+  //    (goalForWeightTarget): a "lose fat" choice with a higher target is a
+  //    gain plan, so the profile, the goal row and the calories all say gain.
+  const goal =
+    formData.goal !== "MAINTAIN" && formData.targetWeightKg != null
+      ? goalForWeightTarget(formData.goal, formData.weightKg, formData.targetWeightKg)
+      : formData.goal;
   const hasRealGoal =
-    formData.goal !== "MAINTAIN" &&
+    goal !== "MAINTAIN" &&
     formData.targetWeightKg != null &&
     formData.targetWeightKg !== formData.weightKg;
 
@@ -119,7 +127,7 @@ export async function completeOnboarding(
     heightCm: formData.heightCm,
     age,
     activityLevel: formData.activityLevel,
-    goal: formData.goal,
+    goal,
     dietaryType: formData.dietaryType, // Step 3: passed to tiered protein system
     targetWeightKg: hasRealGoal ? formData.targetWeightKg : undefined,
     timelineDays,
@@ -127,7 +135,7 @@ export async function completeOnboarding(
 
   const goalExtra = hasRealGoal
     ? {
-        type: formData.goal,
+        type: goal,
         startValue: formData.weightKg,
         targetValue: formData.targetWeightKg!,
         startDate: calendarDayToDbDate(today),
@@ -158,7 +166,7 @@ export async function completeOnboarding(
       weightKg: formData.weightKg,
       sex: formData.sex,
       activityLevel: formData.activityLevel,
-      goal: formData.goal,
+      goal,
       dietaryType: formData.dietaryType,
       strictness: formData.strictness,
       unitSystem: formData.unitSystem,
@@ -189,7 +197,7 @@ export async function completeOnboarding(
           targetProtein: calculated.targetProtein,
           targetCarbs: calculated.targetCarbs,
           targetFat: calculated.targetFat,
-          goal: formData.goal,
+          goal,
           weightKg: formData.weightKg,
         },
         today,

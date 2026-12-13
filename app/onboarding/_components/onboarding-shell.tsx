@@ -21,6 +21,9 @@ import { onboardingSchema } from "@/lib/validators/onboarding.schema";
 import { APP_NAME } from "@/lib/utils/constants";
 import { deviceTimeZone } from "@/lib/utils/local-date";
 import { cn } from "@/lib/utils/cn";
+import { apiFetch } from "@/lib/api/api-fetch";
+import { isReturnPath } from "@/lib/utils/pending-invite";
+import { AccountWatcher } from "@/components/shared/account-watcher";
 import { Step1Identity } from "./step-1-identity";
 import { Step2Body } from "./step-2-body";
 import { Step3Activity } from "./step-3-activity";
@@ -52,7 +55,7 @@ const STEPS = [
 
 export function OnboardingShell({ userId }: { userId: string }) {
   const router = useRouter();
-  const { currentStep, formData, hasHydrated, setStep } = useOnboardingStore();
+  const { currentStep, formData, hasHydrated, setStep, updateFormData } = useOnboardingStore();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -98,7 +101,7 @@ export function OnboardingShell({ userId }: { userId: string }) {
     setIsSubmitting(true);
 
     try {
-      const res = await fetch("/api/onboarding", {
+      const res = await apiFetch("/api/onboarding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // The zone the user saw in Step 1: their correction if they made one,
@@ -111,14 +114,21 @@ export function OnboardingShell({ userId }: { userId: string }) {
       });
 
       const data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.code === "LEGAL_UPDATED") {
+        // The documents changed while this wizard was open: show them again.
+        updateFormData({ acceptedLegal: undefined, legalVersion: undefined });
+        setStep(1);
+        setError(data.error);
+        setIsSubmitting(false);
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.error || "Failed to save profile");
       }
-      // A buddy invite opened before signing up wins over the dashboard.
+      // A buddy invite or shared plan opened before signing up wins over
+      // the dashboard (lib/utils/pending-invite.ts validates the shape).
       const next =
-        typeof data.next === "string" && data.next.startsWith("/buddies/invite/")
-          ? data.next
-          : "/dashboard";
+        typeof data.next === "string" && isReturnPath(data.next) ? data.next : "/dashboard";
 
       // Success. Do NOT call reset() here — it sets currentStep back to 1 while
       // this page is still mounted, which flashes step 1 for a frame before
@@ -135,7 +145,11 @@ export function OnboardingShell({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="w-full min-h-dvh bg-background flex flex-col">
+    // data-fitlog-account: like the app shell, every API call from this page
+    // names the account it was opened for (lib/api/api-fetch.ts), so an old
+    // wizard tab can never onboard a different account signed in elsewhere.
+    <div data-fitlog-account={userId} className="w-full min-h-dvh bg-background flex flex-col">
+      <AccountWatcher />
       {/* ── Full-width top bar (matches app chrome) ── */}
       <header className="sticky top-0 z-40 w-full bg-surface/80 backdrop-blur-xl border-b border-border">
         <div className="flex items-center justify-between h-14 w-full px-4 sm:px-6 lg:px-8 xl:px-10">

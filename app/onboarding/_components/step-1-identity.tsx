@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/utils/constants";
-import { MIN_AGE } from "@/lib/legal/config";
+import { LEGAL_VERSION, MIN_AGE } from "@/lib/legal/config";
 import { useOnboardingStore } from "@/stores/onboarding-store";
 import { step1Schema } from "@/lib/validators/onboarding.schema";
 import { cn } from "@/lib/utils/cn";
@@ -16,13 +16,19 @@ export function Step1Identity() {
   // Browser-only read — the server has no idea what zone this device is in.
   const detectedZone = useDeviceTimeZone();
 
+  // Agreement counts only for the documents as they are now: progress saved
+  // before a Terms/Privacy update shows the box unticked again.
+  const acceptedCurrent =
+    formData.acceptedLegal === true && formData.legalVersion === LEGAL_VERSION;
+
   function handleNext() {
     const validation = step1Schema.safeParse({
       name: formData.name,
       dateOfBirth: formData.dateOfBirth,
       sex: formData.sex,
       timezone: formData.timezone,
-      acceptedLegal: formData.acceptedLegal,
+      acceptedLegal: acceptedCurrent ? true : undefined,
+      legalVersion: formData.legalVersion,
     });
 
     if (!validation.success) {
@@ -155,7 +161,7 @@ export function Step1Identity() {
             "flex items-start gap-3 rounded-xl border p-4 cursor-pointer transition-colors",
             errors.acceptedLegal
               ? "border-red-500"
-              : formData.acceptedLegal
+              : acceptedCurrent
                 ? "border-primary bg-primary/5"
                 : "border-border"
           )}
@@ -163,10 +169,14 @@ export function Step1Identity() {
           <input
             id="onboarding-accept-legal"
             type="checkbox"
-            checked={formData.acceptedLegal === true}
+            checked={acceptedCurrent}
             onChange={(e) =>
               // `undefined`, not `false`: the field's type is the literal `true`.
-              updateFormData({ acceptedLegal: e.target.checked ? true : undefined })
+              updateFormData(
+                e.target.checked
+                  ? { acceptedLegal: true, legalVersion: LEGAL_VERSION }
+                  : { acceptedLegal: undefined, legalVersion: undefined }
+              )
             }
             className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
           />

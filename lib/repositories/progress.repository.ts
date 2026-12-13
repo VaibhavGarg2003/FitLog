@@ -15,6 +15,7 @@ import {
   DAILY_WRITE_LIMITS,
   assertWithinBudget,
   budgetWindowStart,
+  lockWriteBudget,
 } from "@/lib/repositories/write-budget";
 import { ValidationError } from "@/lib/utils/errors";
 
@@ -26,35 +27,38 @@ export async function logWeight(
   userId: string,
   data: { date: string; weightKg: number; notes?: string }
 ) {
-  // A new date is a new row, and dates can be back-filled: cap new rows per day.
-  const existing = await prisma.weightLog.findUnique({
-    where: { userId_date: { userId, date: new Date(data.date) } },
-    select: { id: true },
-  });
-  if (!existing) {
-    const today = await prisma.weightLog.count({
-      where: { userId, createdAt: { gte: budgetWindowStart() } },
+  return prisma.$transaction(async (tx) => {
+    // A new date is a new row, and dates can be back-filled: cap new rows per day.
+    await lockWriteBudget(tx, userId, "weighIns");
+    const existing = await tx.weightLog.findUnique({
+      where: { userId_date: { userId, date: new Date(data.date) } },
+      select: { id: true },
     });
-    assertWithinBudget(today, 1, DAILY_WRITE_LIMITS.weighIns, "weigh-ins");
-  }
+    if (!existing) {
+      const today = await tx.weightLog.count({
+        where: { userId, createdAt: { gte: budgetWindowStart() } },
+      });
+      assertWithinBudget(today, 1, DAILY_WRITE_LIMITS.weighIns, "weigh-ins");
+    }
 
-  return prisma.weightLog.upsert({
-    where: {
-      userId_date: {
+    return tx.weightLog.upsert({
+      where: {
+        userId_date: {
+          userId,
+          date: new Date(data.date),
+        },
+      },
+      update: {
+        weightKg: data.weightKg,
+        notes: data.notes,
+      },
+      create: {
         userId,
         date: new Date(data.date),
+        weightKg: data.weightKg,
+        notes: data.notes,
       },
-    },
-    update: {
-      weightKg: data.weightKg,
-      notes: data.notes,
-    },
-    create: {
-      userId,
-      date: new Date(data.date),
-      weightKg: data.weightKg,
-      notes: data.notes,
-    },
+    });
   });
 }
 

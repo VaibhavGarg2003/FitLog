@@ -155,8 +155,36 @@ export async function deleteUserAccount(userId: string): Promise<boolean> {
   }
 }
 
-/** The account's email, or null — read before deletion to tidy related rows. */
-export async function findUserEmail(userId: string): Promise<string | null> {
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
-  return user?.email ?? null;
+/** Registration details, read BEFORE deletion (the row is about to go). */
+export async function findRegistrationDetails(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, name: true, createdAt: true },
+  });
+}
+
+/**
+ * Keep the registration details of a deleted account for the legally
+ * required period (lib/legal/config.ts, ACCOUNT_RECORD_RETENTION_DAYS).
+ */
+export async function recordAccountDeletion(
+  userId: string,
+  details: { email: string; name: string | null; createdAt: Date }
+): Promise<void> {
+  await prisma.accountDeletionRecord.create({
+    data: {
+      userId,
+      email: details.email,
+      name: details.name,
+      accountCreatedAt: details.createdAt,
+    },
+  });
+}
+
+/** Retention: registration records older than the legal period. */
+export async function deleteAccountRecordsBefore(cutoff: Date): Promise<number> {
+  const { count } = await prisma.accountDeletionRecord.deleteMany({
+    where: { deletedAt: { lt: cutoff } },
+  });
+  return count;
 }

@@ -932,6 +932,9 @@ model UserReport {
   reviewedAt     DateTime?    @map("reviewed_at")
   reviewedBy     String?      @map("reviewed_by") // admin user id
   resolution     String?      @db.VarChar(500) // what was done, in plain words
+  // Set by the owner when a report must be preserved (a complaint, a police
+  // request, a dispute). The nightly job never deletes a held report.
+  legalHold      Boolean      @default(false) @map("legal_hold")
 
   reporter     User? @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: SetNull)
   reportedUser User? @relation("ReportsReceived", fields: [reportedUserId], references: [id], onDelete: SetNull)
@@ -1133,19 +1136,43 @@ model BetaInvite {
 // MEAL LOG REQUESTS (retry safety)
 // ─────────────────────────────────────────────────────────────
 // One row per "log this food / this meal" action, keyed by an id the browser
-// makes once per action and re-sends on a retry. The meal write and this row
-// commit together, so a retry after a lost response finds its own row and
-// writes nothing — instead of doubling the meal's calories (launch audit N8).
-// Rows are only needed for the retry window; the nightly job removes them
-// after 2 days.
+// makes once per action and re-sends on a retry. completedAt is set in the
+// same transaction as the meal write, so a retry after a lost response finds
+// a completed row and writes nothing — instead of doubling the meal's
+// calories (launch audit N8). An AI meal claims its row BEFORE the AI call
+// (completedAt still null), so a duplicate request arriving meanwhile does
+// not call the AI a second time. Rows are only needed for the retry window;
+// the nightly job removes them after 2 days.
 model MealLogRequest {
-  userId    String   @map("user_id")
-  requestId String   @map("request_id") @db.Uuid
-  createdAt DateTime @default(now()) @map("created_at")
+  userId      String    @map("user_id")
+  requestId   String    @map("request_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, requestId])
   @@index([createdAt])
   @@map("meal_log_requests")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ACCOUNT DELETION RECORDS (legal retention)
+// ─────────────────────────────────────────────────────────────
+// When someone deletes their account, everything they logged is removed at
+// once. Only the registration details below are kept, for 180 days, because
+// India's IT Rules 2021, rule 3(1)(h), ask platforms to keep information
+// collected at registration for 180 days after an account is cancelled. The
+// nightly job deletes each record when its time is up. No foreign key: the
+// account it describes no longer exists.
+model AccountDeletionRecord {
+  id                String   @id @default(uuid())
+  userId            String   @map("user_id")
+  email             String
+  name              String?
+  accountCreatedAt  DateTime @map("account_created_at")
+  deletedAt         DateTime @default(now()) @map("deleted_at")
+
+  @@index([deletedAt])
+  @@map("account_deletion_records")
 }

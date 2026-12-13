@@ -14,6 +14,8 @@
  *   chat_ws_tickets       expired over 1 hour ago
  *   password_reset_grants expired over 1 hour ago
  *   meal_log_requests     older than 2 days   (only needed for retries)
+ *   account_deletion_records  older than 180 days (kept by law: IT Rules
+ *                                              3(1)(h); Privacy Policy §6)
  *
  * and reports three things the workflow turns into a failed run (GitHub then
  * emails the owner):
@@ -41,7 +43,9 @@ import {
 } from "@/lib/repositories/social.repository";
 import { deleteExpiredPasswordResetGrants } from "@/lib/repositories/password-reset.repository";
 import { deleteMealLogRequestsBefore } from "@/lib/repositories/nutrition.repository";
+import { deleteAccountRecordsBefore } from "@/lib/repositories/account.repository";
 import {
+  ACCOUNT_RECORD_RETENTION_DAYS,
   CHAT_MESSAGE_RETENTION_DAYS,
   CHAT_REPORT_RETENTION_DAYS,
 } from "@/lib/legal/config";
@@ -65,6 +69,7 @@ export interface RetentionResult {
     tickets: number;
     resetGrants: number;
     mealRequests: number;
+    accountRecords: number;
   };
   /** True when more old messages remain (batch limit reached) — the next run continues. */
   incomplete: boolean;
@@ -107,6 +112,9 @@ export async function runChatRetention(now = new Date()): Promise<RetentionResul
   const tickets = await deleteExpiredWsTickets(anHourAgo);
   const resetGrants = await deleteExpiredPasswordResetGrants(anHourAgo);
   const mealRequests = await deleteMealLogRequestsBefore(new Date(now.getTime() - 2 * DAY_MS));
+  const accountRecords = await deleteAccountRecordsBefore(
+    new Date(now.getTime() - ACCOUNT_RECORD_RETENTION_DAYS * DAY_MS)
+  );
 
   const storage = await chatStorageBytes();
   const budgetBytes = storageBudgetBytes();
@@ -117,7 +125,7 @@ export async function runChatRetention(now = new Date()): Promise<RetentionResul
     now.getTime() - backlog.oldest.getTime() > REPORT_ACKNOWLEDGE_HOURS * HOUR_MS;
 
   return {
-    deleted: { messages, reports, requestEvents, tickets, resetGrants, mealRequests },
+    deleted: { messages, reports, requestEvents, tickets, resetGrants, mealRequests, accountRecords },
     incomplete,
     chatBytes: storage.chat,
     databaseBytes: storage.database,

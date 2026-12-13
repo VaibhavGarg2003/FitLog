@@ -14,9 +14,19 @@ type Result = { ok: true } | { ok: false; status: number; error: string };
 
 export async function applyNewPassword(
   supabase: SupabaseClient,
-  password: string
+  password: string,
+  /**
+   * The current password, for an ordinary change. Sent to Supabase too, so
+   * that with "Require current password" switched on in the Auth settings,
+   * Supabase ITSELF refuses a change without it — someone holding a stolen
+   * session token cannot skip FitLog's check by calling Supabase directly.
+   * Omitted for a first password and for a reset from an email link.
+   */
+  currentPassword?: string
 ): Promise<Result> {
-  const { error } = await supabase.auth.updateUser({ password });
+  const { error } = await supabase.auth.updateUser(
+    currentPassword ? { password, current_password: currentPassword } : { password }
+  );
 
   if (error) {
     switch (error.code) {
@@ -24,6 +34,9 @@ export async function applyNewPassword(
         return { ok: false, status: 400, error: "Choose a password you haven't used here before." };
       case "weak_password":
         return { ok: false, status: 400, error: "That password is too easy to guess. Try a longer one." };
+      // With "Require current password" on, Supabase re-checks it itself.
+      case "invalid_credentials":
+        return { ok: false, status: 403, error: "Current password is incorrect." };
       case "reauthentication_needed":
         return {
           ok: false,

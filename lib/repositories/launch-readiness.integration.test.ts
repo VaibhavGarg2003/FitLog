@@ -17,6 +17,7 @@ describe.skipIf(!TEST_URL)("launch readiness (integration)", () => {
   let grants: typeof import("./password-reset.repository");
   let invites: typeof import("./beta-invite.repository");
   let social: typeof import("./social.repository");
+  let workout: typeof import("./workout.repository");
 
   const userId = crypto.randomUUID();
   const otherId = crypto.randomUUID();
@@ -35,6 +36,7 @@ describe.skipIf(!TEST_URL)("launch readiness (integration)", () => {
     grants = await import("./password-reset.repository");
     invites = await import("./beta-invite.repository");
     social = await import("./social.repository");
+    workout = await import("./workout.repository");
 
     for (const id of [userId, otherId]) {
       await prisma.user.create({ data: { id, email: `launch-${id}@example.com`, name: "Test" } });
@@ -95,8 +97,45 @@ describe.skipIf(!TEST_URL)("launch readiness (integration)", () => {
       const meal = { date: DATE, mealType: "DINNER" as const, foods: [food("paneer"), food("naan")], requestId };
       await nutrition.logFoodsBatch(userId, meal);
       expect(await nutrition.logFoodsBatch(userId, meal)).toEqual(nutrition.ALREADY_LOGGED);
-      expect(await nutrition.mealRequestAlreadyLogged(userId, requestId)).toBe(true);
+      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("done");
       expect(await countFoods("paneer")).toBe(1);
+    });
+  });
+
+  describe("AI meals claim their request before the AI call (Codex review round 1)", () => {
+    const meal = (requestId: string) => ({
+      date: DATE,
+      mealType: "SNACK" as const,
+      foods: [food("chana")],
+      requestId,
+    });
+
+    it("a duplicate during the AI call is told to wait, then the meal logs once", async () => {
+      const requestId = crypto.randomUUID();
+      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("claimed");
+      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("in-progress");
+
+      await nutrition.logFoodsBatch(userId, meal(requestId));
+      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("done");
+      expect(await nutrition.logFoodsBatch(userId, meal(requestId))).toEqual(nutrition.ALREADY_LOGGED);
+      expect(await countFoods("chana")).toBe(1);
+    });
+
+    it("a failed AI call releases the claim so a retry can run", async () => {
+      const requestId = crypto.randomUUID();
+      await nutrition.beginMealRequest(userId, requestId);
+      await nutrition.releaseMealRequest(userId, requestId);
+      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("claimed");
+    });
+
+    it("an abandoned claim (crashed request) can be taken over after two minutes", async () => {
+      const requestId = crypto.randomUUID();
+      await nutrition.beginMealRequest(userId, requestId);
+      await prisma.mealLogRequest.update({
+        where: { userId_requestId: { userId, requestId } },
+        data: { createdAt: new Date(Date.now() - 3 * 60 * 1000) },
+      });
+      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("claimed");
     });
   });
 
@@ -119,6 +158,34 @@ describe.skipIf(!TEST_URL)("launch readiness (integration)", () => {
       await expect(nutrition.logFood(userId, food("one too many"))).rejects.toThrow(/24 hours/);
       expect(await countFoods("one too many")).toBe(0);
     });
+  });
+
+  describe("budgets hold under concurrency (Codex review round 1)", () => {
+    it("forty parallel workout starts at 19/20 admit exactly one", async () => {
+      // Its own user, so the earlier food filler does not interfere.
+      const racer = crypto.randomUUID();
+      await prisma.user.create({ data: { id: racer, email: `launch-race-${racer}@example.com` } });
+      try {
+        await prisma.workoutSession.createMany({
+          data: Array.from({ length: 19 }, () => ({
+            userId: racer,
+            date: new Date(DATE),
+            mode: "RECALL" as const,
+            status: "COMPLETED" as const,
+          })),
+        });
+        const results = await Promise.allSettled(
+          Array.from({ length: 40 }, () =>
+            workout.createSession(racer, { date: DATE, mode: "RECALL" })
+          )
+        );
+        const admitted = results.filter((r) => r.status === "fulfilled").length;
+        expect(admitted).toBe(1);
+        expect(await prisma.workoutSession.count({ where: { userId: racer } })).toBe(20);
+      } finally {
+        await prisma.user.delete({ where: { id: racer } });
+      }
+    }, 60_000);
   });
 
   describe("password reset grants (B3)", () => {

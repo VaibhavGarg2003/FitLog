@@ -342,11 +342,12 @@ export async function deleteRequestEventsBefore(cutoff: Date) {
 /**
  * Retention: remove REVIEWED reports whose review is older than `cutoff`.
  * OPEN reports are never deleted here — a report nobody has looked at must
- * not expire unseen (launch audit N6/N7).
+ * not expire unseen (launch audit N6/N7) — and neither is a report the owner
+ * put on legal hold.
  */
 export async function deleteReviewedReportsBefore(cutoff: Date) {
   const result = await prisma.userReport.deleteMany({
-    where: { status: "REVIEWED", reviewedAt: { lt: cutoff } },
+    where: { status: "REVIEWED", reviewedAt: { lt: cutoff }, legalHold: false },
   });
   return result.count;
 }
@@ -374,6 +375,15 @@ export async function listReportsForReview(limit = 100) {
       reportedUser: { select: { id: true, name: true } },
     },
   });
+}
+
+/** Put a report on legal hold (or release it). False if it does not exist. */
+export async function setReportLegalHold(reportId: string, hold: boolean): Promise<boolean> {
+  const { count } = await prisma.userReport.updateMany({
+    where: { id: reportId },
+    data: { legalHold: hold },
+  });
+  return count === 1;
 }
 
 /** Mark a report reviewed. False if it does not exist or was already reviewed. */

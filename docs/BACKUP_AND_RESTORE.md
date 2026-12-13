@@ -2,21 +2,26 @@
 
 FitLog's database is on Supabase's free plan, which has **no restorable
 backups**. This repository makes its own: every night
-`.github/workflows/backup.yml` dumps the production database, encrypts the
-dump to the owner's public key, and keeps it for **14 days** as a workflow
+`.github/workflows/backup.yml` runs `scripts/backup-dump.sh`, encrypts the
+result to the owner's public key, and keeps it for **14 days** as a workflow
 artifact. The repository is public, so the artifacts are encrypted with
 [`age`](https://age-encryption.org); only the owner's private key, which is
 never stored in GitHub, can open them.
 
 ## What a backup contains
 
+All three files are read from **one database snapshot**, so app data and
+logins always match.
+
 | File inside the archive | What it holds |
 |---|---|
 | `public.dump` | Every FitLog table: schema and rows (Postgres custom format) |
-| `auth.dump` | Rows of `auth.users` and `auth.identities`: accounts and Google links |
+| `auth_users.csv` | Login accounts (`auth.users`, including password hashes) |
+| `auth_identities.csv` | Sign-in methods such as Google links (`auth.identities`) |
 
 It does **not** contain database roles (re-create them with `db/roles/*.sql`)
-or Supabase project settings (auth providers, SMTP, redirect URLs).
+or Supabase project settings (auth providers, SMTP, email templates,
+redirect URLs).
 
 ## One-time setup
 
@@ -30,14 +35,15 @@ or Supabase project settings (auth providers, SMTP, redirect URLs).
 2. **Create the read-only backup login** with `db/roles/006_backup_role.sql`
    (Supabase SQL editor, production project, as `postgres`). In the SQL
    editor, replace `:'backup_password'` with a long random password in single
-   quotes.
+   quotes. It must end with `006 verified`.
 3. **Add two GitHub secrets** (repo → Settings → Secrets and variables → Actions):
    - `BACKUP_DATABASE_URL` =
      `postgresql://fitlog_backup.<project-ref>:<password>@<pooler-host>:5432/postgres`
      (the **session** pooler, port 5432)
    - `BACKUP_AGE_RECIPIENT` = the `age1…` public key
 4. **Run it once:** Actions → Database Backup → Run workflow. It should end
-   green with an artifact named `fitlog-backup-<date>.tar.age`.
+   green with an artifact named `fitlog-backup-<date>.tar.age`, and the log
+   line `One snapshot: N tables with data, M login accounts.`
 
 ## Restore rehearsal (do this once, then every few months)
 
@@ -47,15 +53,16 @@ throwaway local database, never into production:
 ```
 # 1. Download the newest artifact from the Database Backup run, unzip it, then:
 age --decrypt -i fitlog-backup-key.txt -o backup.tar fitlog-backup-<date>.tar.age
-tar -xf backup.tar          # → public.dump, auth.dump
+tar -xf backup.tar          # → public.dump, auth_users.csv, auth_identities.csv
 
-# 2. Restore into a local Postgres 17 database:
+# 2. Restore the app data into a local Postgres 17 database:
 createdb fitlog_restore_test
 pg_restore --no-owner --clean --if-exists --dbname=fitlog_restore_test public.dump
 
 # 3. Check it looks right:
 psql fitlog_restore_test -c "select count(*) from users;"
 psql fitlog_restore_test -c "select count(*) from workout_sessions;"
+wc -l auth_users.csv        # accounts + 1 header line
 
 # 4. Delete the decrypted files and the test database when done:
 dropdb fitlog_restore_test
@@ -63,16 +70,27 @@ dropdb fitlog_restore_test
 
 ## Real restore (if production data is lost)
 
-1. Stop writes: pause the Vercel deployment (or set `CHAT_WRITES_PAUSED=true`).
+1. **Stop every writer first.** Restoring while people (or jobs) keep writing
+   loses data.
+   - Vercel → Settings → Environment Variables: `MAINTENANCE_MODE=true`, redeploy.
+     Every API write now answers 503; reading, signing in and out still work.
+   - Render → Environment: `MAINTENANCE_MODE=true`, redeploy. Share-link and
+     chat writes now answer 503 too.
+   - GitHub → Actions: disable the "Chat Retention" and "Database Backup"
+     workflows until the restore is done.
 2. Decrypt the newest good backup as above.
 3. Restore into the production project (or a new Supabase project) with the
    `postgres` break-glass credential:
    ```
    pg_restore --no-owner --clean --if-exists --dbname="$POSTGRES_URL" public.dump
-   pg_restore --no-owner --data-only --disable-triggers --dbname="$POSTGRES_URL" auth.dump
+   # Logins: the CSV header names the columns, so pass them explicitly.
+   psql "$POSTGRES_URL" -c "\copy auth.users ($(head -1 auth_users.csv)) FROM 'auth_users.csv' WITH (FORMAT csv, HEADER)"
+   psql "$POSTGRES_URL" -c "\copy auth.identities ($(head -1 auth_identities.csv)) FROM 'auth_identities.csv' WITH (FORMAT csv, HEADER)"
    ```
-   For a NEW project, restore `auth.dump` before users sign in, and set up
-   auth providers, SMTP and redirect URLs again.
+   Restoring into the SAME project: the login rows are usually still there;
+   only copy them back if they were lost too. In a NEW project, set up auth
+   providers, SMTP, email templates and redirect URLs again.
 4. Re-run the role scripts in `db/roles/` (README there) so `fitlog_app`,
    `fitlog_migrate`, `fitlog_django` and `fitlog_backup` get their grants back.
-5. Check the app, then resume writes.
+5. Check the app with `MAINTENANCE_MODE` still on (reads), then remove it on
+   Vercel and Render, redeploy, and re-enable the two workflows.

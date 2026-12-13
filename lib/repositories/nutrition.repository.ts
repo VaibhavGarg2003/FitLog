@@ -21,6 +21,7 @@ import {
   DAILY_WRITE_LIMITS,
   assertWithinBudget,
   budgetWindowStart,
+  lockWriteBudget,
 } from "@/lib/repositories/write-budget";
 
 type Tx = Prisma.TransactionClient;
@@ -29,20 +30,79 @@ type Tx = Prisma.TransactionClient;
 export const ALREADY_LOGGED = { alreadyLogged: true } as const;
 
 /**
- * Retry safety (launch audit N8): record the browser's id for this action in
- * the same transaction as the meal. True = first time; false = a retry of an
- * action that already committed, so nothing must be written again.
- * No id (an older client) = always first time.
+ * Retry safety (launch audit N8): mark the browser's id for this action as
+ * COMPLETED in the same transaction as the meal write. True = this request
+ * writes the meal; false = the same action already committed, so nothing
+ * must be written again. No id (an older client) = always writes.
+ *
+ * Three cases: an AI meal claimed the id before its AI call (row exists,
+ * completed_at NULL → complete it); a manual log arrives with a fresh id (no
+ * row → create it completed); or it is a retry (row already completed).
+ * Concurrent copies serialise on the row lock of the UPDATE, or race on the
+ * primary key of the INSERT (handled by wasRacingRetry).
  */
-async function claimMealRequest(tx: Tx, userId: string, requestId?: string): Promise<boolean> {
+async function completeMealRequest(tx: Tx, userId: string, requestId?: string): Promise<boolean> {
   if (!requestId) return true;
-  const seen = await tx.mealLogRequest.findUnique({
+  const claimed = await tx.mealLogRequest.updateMany({
+    where: { userId, requestId, completedAt: null },
+    data: { completedAt: new Date() },
+  });
+  if (claimed.count === 1) return true;
+
+  const existing = await tx.mealLogRequest.findUnique({
     where: { userId_requestId: { userId, requestId } },
     select: { requestId: true },
   });
-  if (seen) return false;
-  await tx.mealLogRequest.create({ data: { userId, requestId } });
+  if (existing) return false;
+
+  await tx.mealLogRequest.create({ data: { userId, requestId, completedAt: new Date() } });
   return true;
+}
+
+/** An AI meal's claim older than this is abandoned (crashed mid-call) and may be taken over. */
+const STALE_CLAIM_MS = 2 * 60 * 1000;
+
+export type MealClaim = "claimed" | "done" | "in-progress";
+
+/**
+ * Claim an AI meal request BEFORE calling the AI, so a duplicate copy of the
+ * same request (a double tap, a retry while the first is still running) does
+ * not spend a second AI call (Codex review, launch round 1).
+ *
+ *   "claimed"      this request may call the AI
+ *   "done"         the meal was already logged — answer "already logged"
+ *   "in-progress"  another copy is calling the AI right now — answer 409
+ */
+export async function beginMealRequest(userId: string, requestId: string): Promise<MealClaim> {
+  const inserted = await prisma.$executeRaw`
+    INSERT INTO meal_log_requests (user_id, request_id)
+    VALUES (${userId}, ${requestId}::uuid)
+    ON CONFLICT DO NOTHING
+  `;
+  if (inserted === 1) return "claimed";
+
+  // Take over a claim abandoned by a crashed request (never a completed one).
+  const takenOver = await prisma.mealLogRequest.updateMany({
+    where: {
+      userId,
+      requestId,
+      completedAt: null,
+      createdAt: { lt: new Date(Date.now() - STALE_CLAIM_MS) },
+    },
+    data: { createdAt: new Date() },
+  });
+  if (takenOver.count === 1) return "claimed";
+
+  const row = await prisma.mealLogRequest.findUnique({
+    where: { userId_requestId: { userId, requestId } },
+    select: { completedAt: true },
+  });
+  return row?.completedAt ? "done" : "in-progress";
+}
+
+/** The AI call failed: drop the claim so the user's retry can run. */
+export async function releaseMealRequest(userId: string, requestId: string): Promise<void> {
+  await prisma.mealLogRequest.deleteMany({ where: { userId, requestId, completedAt: null } });
 }
 
 /** Two copies of the same retry raced; the loser's insert hit the primary key. */
@@ -56,6 +116,7 @@ async function wasRacingRetry(error: unknown, userId: string, requestId?: string
 
 /** Daily cap on logged food rows (lib/repositories/write-budget.ts). */
 async function assertFoodBudget(tx: Tx, userId: string, adding: number) {
+  await lockWriteBudget(tx, userId, "mealFoods");
   const used = await tx.mealFood.count({
     where: { mealEntry: { userId }, createdAt: { gte: budgetWindowStart() } },
   });
@@ -144,7 +205,7 @@ export async function logFood(
 ) {
   try {
     return await prisma.$transaction(async (tx) => {
-      if (!(await claimMealRequest(tx, userId, data.requestId))) return ALREADY_LOGGED;
+      if (!(await completeMealRequest(tx, userId, data.requestId))) return ALREADY_LOGGED;
       await assertFoodBudget(tx, userId, 1);
 
       // Upsert the meal entry — atomic, arbitrated by the DB's unique
@@ -221,7 +282,7 @@ export async function logFoodsBatch(
 ) {
   try {
     return await prisma.$transaction(async (tx) => {
-      if (!(await claimMealRequest(tx, userId, data.requestId))) return ALREADY_LOGGED;
+      if (!(await completeMealRequest(tx, userId, data.requestId))) return ALREADY_LOGGED;
       await assertFoodBudget(tx, userId, data.foods.length);
 
       const mealEntry = await tx.mealEntry.upsert({
@@ -262,15 +323,6 @@ export async function logFoodsBatch(
     if (await wasRacingRetry(error, userId, data.requestId)) return ALREADY_LOGGED;
     throw error;
   }
-}
-
-/** True when this action already logged its meal (checked before an AI call). */
-export async function mealRequestAlreadyLogged(userId: string, requestId: string) {
-  const row = await prisma.mealLogRequest.findUnique({
-    where: { userId_requestId: { userId, requestId } },
-    select: { requestId: true },
-  });
-  return row !== null;
 }
 
 /** Retention: request ids only matter for the retry window. */
