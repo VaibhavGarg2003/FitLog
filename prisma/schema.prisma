@@ -587,10 +587,17 @@ model WorkoutTemplate {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  // Set when the template was copied from a shared link (written by the
+  // Django share service). Unique per user, so copying the same plan twice —
+  // a double tap, a retry — keeps ONE copy. NULL for the user's own templates
+  // (Postgres lets any number of NULLs share a unique index).
+  sourceShareSlug String? @map("source_share_slug") @db.VarChar(32)
+
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Covering index for the user_id FK (cascade deletes from users).
   @@index([userId])
+  @@unique([userId, sourceShareSlug])
   @@map("workout_templates")
 }
 
