@@ -53,7 +53,8 @@ jobs:
     # (empty, disposable) Postgres to do that. This container dies with the job.
     services:
       postgres:
-        image: postgres:16
+        # Same major version as Supabase production (Postgres 17).
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
           # Create the `shadow` database at container init — the drift check
@@ -153,6 +154,21 @@ jobs:
         # result against schema.prisma. Exit code 2 (= they disagree) fails CI.
         # This catches the classic mistake: editing schema.prisma and pushing
         # WITHOUT creating a migration — schema and database silently diverge.
+
+      # Step 9b: Integration tests against a real Postgres
+      # The unit step above skips these (no TEST_DATABASE_URL), so they used
+      # to never run in CI. Here every migration is applied to a fresh
+      # database and the suites exercise real transactions, locks and
+      # constraints: chat, workout set replay, insights.
+      - name: Integration tests
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE integration"
+          npx prisma migrate deploy
+          npx vitest run $(git ls-files '*.integration.test.ts')
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/integration"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/integration"
+          TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/integration"
 
       # Step 10: Next.js build (the most thorough check)
       - name: Build
