@@ -73,9 +73,19 @@ interface LoggedItem {
 /** Full result returned to the API route */
 export interface MealParseResult {
   logged: LoggedItem[];
-  provider: string;
+  provider: string | null;
   totalCalories: number;
+  /** True when this request id already logged its meal (a retry): nothing new was written. */
+  alreadyLogged?: boolean;
 }
+
+/** The answer to a retried meal request that already committed. */
+export const ALREADY_LOGGED_MEAL: MealParseResult = {
+  logged: [],
+  provider: null,
+  totalCalories: 0,
+  alreadyLogged: true,
+};
 
 // ─────────────────────────────────────────────────────────────
 // MEAL PARSING
@@ -140,7 +150,8 @@ export async function parseMealText(
   userId: string,
   text: string,
   mealType: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK",
-  date: string
+  date: string,
+  requestId?: string
 ): Promise<MealParseResult> {
   // 1. Call LLM
   const aiResult = await runWithFallback({
@@ -237,7 +248,9 @@ export async function parseMealText(
   }
 
   // 5. ONE transaction writes the whole meal
-  await logMealFoods(userId, { date, mealType, foods: foodRows });
+  const written = await logMealFoods(userId, { date, mealType, foods: foodRows, requestId });
+  // A racing retry of this same request committed first: report that, not a second meal.
+  if ("alreadyLogged" in written) return ALREADY_LOGGED_MEAL;
 
   const totalCalories = logged.reduce((sum, item) => sum + item.calories, 0);
 

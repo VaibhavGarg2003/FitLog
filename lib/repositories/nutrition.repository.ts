@@ -15,6 +15,53 @@
 
 import { prisma } from "@/lib/supabase/prisma";
 import { NotFoundError } from "@/lib/utils/errors";
+import { Prisma } from "@prisma/client";
+import { isUniqueViolation } from "@/lib/repositories/prisma-errors";
+import {
+  DAILY_WRITE_LIMITS,
+  assertWithinBudget,
+  budgetWindowStart,
+} from "@/lib/repositories/write-budget";
+
+type Tx = Prisma.TransactionClient;
+
+/** What a meal write returns when its request id was already applied. */
+export const ALREADY_LOGGED = { alreadyLogged: true } as const;
+
+/**
+ * Retry safety (launch audit N8): record the browser's id for this action in
+ * the same transaction as the meal. True = first time; false = a retry of an
+ * action that already committed, so nothing must be written again.
+ * No id (an older client) = always first time.
+ */
+async function claimMealRequest(tx: Tx, userId: string, requestId?: string): Promise<boolean> {
+  if (!requestId) return true;
+  const seen = await tx.mealLogRequest.findUnique({
+    where: { userId_requestId: { userId, requestId } },
+    select: { requestId: true },
+  });
+  if (seen) return false;
+  await tx.mealLogRequest.create({ data: { userId, requestId } });
+  return true;
+}
+
+/** Two copies of the same retry raced; the loser's insert hit the primary key. */
+async function wasRacingRetry(error: unknown, userId: string, requestId?: string) {
+  if (!requestId || !isUniqueViolation(error)) return false;
+  const row = await prisma.mealLogRequest.findUnique({
+    where: { userId_requestId: { userId, requestId } },
+  });
+  return row !== null;
+}
+
+/** Daily cap on logged food rows (lib/repositories/write-budget.ts). */
+async function assertFoodBudget(tx: Tx, userId: string, adding: number) {
+  const used = await tx.mealFood.count({
+    where: { mealEntry: { userId }, createdAt: { gte: budgetWindowStart() } },
+  });
+  assertWithinBudget(used, adding, DAILY_WRITE_LIMITS.mealFoods, "foods");
+}
+
 
 /**
  * Get all meal entries for a user on a specific date.
@@ -91,28 +138,34 @@ export async function logFood(
     carbs: number;
     fat: number;
     isRestaurant?: boolean;
+    /** The browser's id for this action; a retry re-sends the same one. */
+    requestId?: string;
   }
 ) {
-  return prisma.$transaction(async (tx) => {
-    // Upsert the meal entry — atomic, arbitrated by the DB's unique
-    // constraint on (userId, date, mealType). The old find-then-create was
-    // a check-then-act race: two concurrent requests could both see "no
-    // entry" and both create one. Duplicate LUNCH rows made foods appear
-    // to vanish. upsert + the constraint make that impossible on ANY path.
-    const mealEntry = await tx.mealEntry.upsert({
-      where: {
-        userId_date_mealType: {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      if (!(await claimMealRequest(tx, userId, data.requestId))) return ALREADY_LOGGED;
+      await assertFoodBudget(tx, userId, 1);
+
+      // Upsert the meal entry — atomic, arbitrated by the DB's unique
+      // constraint on (userId, date, mealType). The old find-then-create was
+      // a check-then-act race: two concurrent requests could both see "no
+      // entry" and both create one. Duplicate LUNCH rows made foods appear
+      // to vanish. upsert + the constraint make that impossible on ANY path.
+      const mealEntry = await tx.mealEntry.upsert({
+        where: {
+          userId_date_mealType: {
+            userId,
+            date: new Date(data.date),
+            mealType: data.mealType,
+          },
+        },
+        update: {},
+        create: {
           userId,
           date: new Date(data.date),
           mealType: data.mealType,
         },
-      },
-      update: {},
-      create: {
-        userId,
-        date: new Date(data.date),
-        mealType: data.mealType,
-      },
     });
 
     // Add the food item to this meal entry
@@ -132,7 +185,11 @@ export async function logFood(
     });
 
     return { mealEntry, mealFood };
-  });
+    });
+  } catch (error) {
+    if (await wasRacingRetry(error, userId, data.requestId)) return ALREADY_LOGGED;
+    throw error;
+  }
 }
 
 /**
@@ -158,24 +215,30 @@ export async function logFoodsBatch(
       fat: number;
       isRestaurant?: boolean;
     }>;
+    /** The browser's id for this action; a retry re-sends the same one. */
+    requestId?: string;
   }
 ) {
-  return prisma.$transaction(async (tx) => {
-    const mealEntry = await tx.mealEntry.upsert({
-      where: {
-        userId_date_mealType: {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      if (!(await claimMealRequest(tx, userId, data.requestId))) return ALREADY_LOGGED;
+      await assertFoodBudget(tx, userId, data.foods.length);
+
+      const mealEntry = await tx.mealEntry.upsert({
+        where: {
+          userId_date_mealType: {
+            userId,
+            date: new Date(data.date),
+            mealType: data.mealType,
+          },
+        },
+        update: {},
+        create: {
           userId,
           date: new Date(data.date),
           mealType: data.mealType,
+          loggingPath: "NLP",
         },
-      },
-      update: {},
-      create: {
-        userId,
-        date: new Date(data.date),
-        mealType: data.mealType,
-        loggingPath: "NLP",
-      },
     });
 
     await tx.mealFood.createMany({
@@ -194,7 +257,26 @@ export async function logFoodsBatch(
     });
 
     return { mealEntryId: mealEntry.id, count: data.foods.length };
+    });
+  } catch (error) {
+    if (await wasRacingRetry(error, userId, data.requestId)) return ALREADY_LOGGED;
+    throw error;
+  }
+}
+
+/** True when this action already logged its meal (checked before an AI call). */
+export async function mealRequestAlreadyLogged(userId: string, requestId: string) {
+  const row = await prisma.mealLogRequest.findUnique({
+    where: { userId_requestId: { userId, requestId } },
+    select: { requestId: true },
   });
+  return row !== null;
+}
+
+/** Retention: request ids only matter for the retry window. */
+export async function deleteMealLogRequestsBefore(cutoff: Date): Promise<number> {
+  const { count } = await prisma.mealLogRequest.deleteMany({ where: { createdAt: { lt: cutoff } } });
+  return count;
 }
 
 /**

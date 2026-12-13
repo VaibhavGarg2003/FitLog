@@ -19,6 +19,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/api-fetch";
+import { useOperationId } from "@/lib/hooks/use-operation-id";
 
 interface ParseMealInput {
   text: string;
@@ -35,19 +36,23 @@ interface LoggedItem {
 
 interface ParseMealResult {
   logged: LoggedItem[];
-  provider: string;
+  provider: string | null;
   totalCalories: number;
+  /** A retry of a meal that was already logged: nothing new was added. */
+  alreadyLogged?: boolean;
 }
 
 export function useAIMealParser(date: string) {
   const queryClient = useQueryClient();
+  // Same id for a retried meal, so a lost response never logs it twice.
+  const operation = useOperationId();
 
   return useMutation({
     mutationFn: async (input: ParseMealInput): Promise<ParseMealResult> => {
       const res = await apiFetch("/api/ai/parse-meal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        body: JSON.stringify({ ...input, requestId: operation.idFor(input) }),
       });
 
       const data = await res.json();
@@ -59,6 +64,7 @@ export function useAIMealParser(date: string) {
       return data;
     },
     onSuccess: () => {
+      operation.succeeded();
       // Invalidate the same caches as manual food logging (Step 3 pattern)
       // This ensures the CalorieRing, MacroBars, and MealSections all
       // update immediately after AI logs food.

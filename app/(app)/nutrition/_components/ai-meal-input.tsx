@@ -132,7 +132,9 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
         <div className="space-y-2">
           <div className="bg-primary/10 border border-primary/20 rounded-lg p-3">
             <p className="text-sm font-medium text-primary mb-2">
-              ✅ Logged {parser.data.logged.length} item{parser.data.logged.length !== 1 ? "s" : ""} • {parser.data.totalCalories} kcal
+              {parser.data.alreadyLogged
+                ? "✅ This meal was already logged — nothing was added twice."
+                : `✅ Logged ${parser.data.logged.length} item${parser.data.logged.length !== 1 ? "s" : ""} • ${parser.data.totalCalories} kcal`}
             </p>
             <div className="space-y-1">
               {parser.data.logged.map((item, i) => (
@@ -165,7 +167,7 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
             </div>
           </div>
           <p className="text-[10px] text-text-muted text-center">
-            via {parser.data.provider} • Auto-closing in 3s...
+            {parser.data.provider && <>via {parser.data.provider} • </>}Auto-closing in 3s...
           </p>
         </div>
       )}

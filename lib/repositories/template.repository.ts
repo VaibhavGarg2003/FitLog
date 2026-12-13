@@ -10,6 +10,13 @@
  */
 
 import { prisma } from "@/lib/supabase/prisma";
+import {
+  DAILY_WRITE_LIMITS,
+  TOTAL_LIMITS,
+  assertWithinBudget,
+  assertWithinTotal,
+  budgetWindowStart,
+} from "@/lib/repositories/write-budget";
 import type { Prisma } from "@prisma/client";
 
 /** One exercise inside a template's JSONB payload */
@@ -32,6 +39,13 @@ export async function createTemplate(
     exercises: TemplateExercise[];
   }
 ) {
+  const [total, today] = await Promise.all([
+    prisma.workoutTemplate.count({ where: { userId } }),
+    prisma.workoutTemplate.count({ where: { userId, createdAt: { gte: budgetWindowStart() } } }),
+  ]);
+  assertWithinTotal(total, TOTAL_LIMITS.templates, "templates");
+  assertWithinBudget(today, 1, DAILY_WRITE_LIMITS.templates, "templates");
+
   return prisma.workoutTemplate.create({
     data: {
       userId,

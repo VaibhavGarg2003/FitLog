@@ -13,6 +13,7 @@
  *   buddy_request_events  older than 2 days   (the quota only looks back 1)
  *   chat_ws_tickets       expired over 1 hour ago
  *   password_reset_grants expired over 1 hour ago
+ *   meal_log_requests     older than 2 days   (only needed for retries)
  *
  * and reports three things the workflow turns into a failed run (GitHub then
  * emails the owner):
@@ -39,6 +40,7 @@ import {
   openReportBacklog,
 } from "@/lib/repositories/social.repository";
 import { deleteExpiredPasswordResetGrants } from "@/lib/repositories/password-reset.repository";
+import { deleteMealLogRequestsBefore } from "@/lib/repositories/nutrition.repository";
 import {
   CHAT_MESSAGE_RETENTION_DAYS,
   CHAT_REPORT_RETENTION_DAYS,
@@ -62,6 +64,7 @@ export interface RetentionResult {
     requestEvents: number;
     tickets: number;
     resetGrants: number;
+    mealRequests: number;
   };
   /** True when more old messages remain (batch limit reached) — the next run continues. */
   incomplete: boolean;
@@ -103,6 +106,7 @@ export async function runChatRetention(now = new Date()): Promise<RetentionResul
   const anHourAgo = new Date(now.getTime() - HOUR_MS);
   const tickets = await deleteExpiredWsTickets(anHourAgo);
   const resetGrants = await deleteExpiredPasswordResetGrants(anHourAgo);
+  const mealRequests = await deleteMealLogRequestsBefore(new Date(now.getTime() - 2 * DAY_MS));
 
   const storage = await chatStorageBytes();
   const budgetBytes = storageBudgetBytes();
@@ -113,7 +117,7 @@ export async function runChatRetention(now = new Date()): Promise<RetentionResul
     now.getTime() - backlog.oldest.getTime() > REPORT_ACKNOWLEDGE_HOURS * HOUR_MS;
 
   return {
-    deleted: { messages, reports, requestEvents, tickets, resetGrants },
+    deleted: { messages, reports, requestEvents, tickets, resetGrants, mealRequests },
     incomplete,
     chatBytes: storage.chat,
     databaseBytes: storage.database,

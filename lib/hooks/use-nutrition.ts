@@ -14,6 +14,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api/api-fetch";
+import { useOperationId } from "@/lib/hooks/use-operation-id";
 
 interface MealFood {
   id: string;
@@ -55,6 +56,8 @@ export function useMealsForDate(date: string) {
 
 export function useLogFood(date: string) {
   const queryClient = useQueryClient();
+  // Same id for a retried save, so a lost response never logs the food twice.
+  const operation = useOperationId();
 
   return useMutation({
     mutationFn: async (data: {
@@ -75,12 +78,13 @@ export function useLogFood(date: string) {
       const res = await apiFetch("/api/nutrition/log", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, requestId: operation.idFor(data) }),
       });
       if (!res.ok) throw new Error("Failed to log food");
       return res.json();
     },
     onSuccess: () => {
+      operation.succeeded();
       // Invalidate both the meal list and daily summary caches
       // This makes the dashboard calorie ring update automatically
       queryClient.invalidateQueries({ queryKey: ["nutrition", "meals", date] });

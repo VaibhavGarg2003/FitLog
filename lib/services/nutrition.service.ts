@@ -38,6 +38,7 @@ export async function logFoodItem(
     foodId: string;
     quantityGrams: number;
     isRestaurant: boolean;
+    requestId?: string;
   }
 ) {
   // Fetch the food record to get nutrition per 100g
@@ -66,6 +67,7 @@ export async function logFoodItem(
     carbs,
     fat,
     isRestaurant: data.isRestaurant,
+    requestId: data.requestId,
   });
 }
 
@@ -84,6 +86,7 @@ export async function logCustomFood(
     protein: number;
     carbs: number;
     fat: number;
+    requestId?: string;
   }
 ) {
   return logFood(userId, {
@@ -111,6 +114,7 @@ export async function logMealFoods(
       carbs: number;
       fat: number;
     }>;
+    requestId?: string;
   }
 ) {
   return logFoodsBatch(userId, data);

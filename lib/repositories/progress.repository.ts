@@ -11,6 +11,11 @@
 import { Prisma } from "@prisma/client";
 import type { FitnessGoal } from "@prisma/client";
 import { prisma } from "@/lib/supabase/prisma";
+import {
+  DAILY_WRITE_LIMITS,
+  assertWithinBudget,
+  budgetWindowStart,
+} from "@/lib/repositories/write-budget";
 import { ValidationError } from "@/lib/utils/errors";
 
 /**
@@ -21,6 +26,18 @@ export async function logWeight(
   userId: string,
   data: { date: string; weightKg: number; notes?: string }
 ) {
+  // A new date is a new row, and dates can be back-filled: cap new rows per day.
+  const existing = await prisma.weightLog.findUnique({
+    where: { userId_date: { userId, date: new Date(data.date) } },
+    select: { id: true },
+  });
+  if (!existing) {
+    const today = await prisma.weightLog.count({
+      where: { userId, createdAt: { gte: budgetWindowStart() } },
+    });
+    assertWithinBudget(today, 1, DAILY_WRITE_LIMITS.weighIns, "weigh-ins");
+  }
+
   return prisma.weightLog.upsert({
     where: {
       userId_date: {

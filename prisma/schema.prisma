@@ -87,6 +87,7 @@ model User {
   conversationsHigh   Conversation[]       @relation("ConversationHigh")
   conversationMembers ConversationMember[]
   chatWsTickets       ChatWsTicket[]
+  mealLogRequests     MealLogRequest[]
   messagesSent        Message[]
   reportsMade         UserReport[]         @relation("ReportsMade")
   reportsReceived     UserReport[]         @relation("ReportsReceived")
@@ -1119,4 +1120,25 @@ model BetaInvite {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@map("beta_invites")
+}
+
+// ─────────────────────────────────────────────────────────────
+// MEAL LOG REQUESTS (retry safety)
+// ─────────────────────────────────────────────────────────────
+// One row per "log this food / this meal" action, keyed by an id the browser
+// makes once per action and re-sends on a retry. The meal write and this row
+// commit together, so a retry after a lost response finds its own row and
+// writes nothing — instead of doubling the meal's calories (launch audit N8).
+// Rows are only needed for the retry window; the nightly job removes them
+// after 2 days.
+model MealLogRequest {
+  userId    String   @map("user_id")
+  requestId String   @map("request_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, requestId])
+  @@index([createdAt])
+  @@map("meal_log_requests")
 }

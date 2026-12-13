@@ -20,6 +20,8 @@ import {
 } from "@/lib/repositories/account.repository";
 import { deleteAccountSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
+import { removeBetaInvite } from "@/lib/repositories/beta-invite.repository";
+import { findUserEmail } from "@/lib/repositories/account.repository";
 
 export async function GET() {
   try {
@@ -61,7 +63,11 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    // Read the address first: the account (and its users row) is about to go.
+    const email = await findUserEmail(userId);
     await deleteUserAccount(userId);
+    // The invite list holds an email address too; a deleted account's must go.
+    if (email) await removeBetaInvite(email);
 
     // Mandatory: JWT remains valid until expiry even after auth.users is gone.
     const supabase = await createClient();

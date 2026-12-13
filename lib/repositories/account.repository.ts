@@ -21,6 +21,7 @@
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, Prisma } from "@prisma/client";
+import { prisma } from "@/lib/supabase/prisma";
 import { ServiceUnavailableError } from "@/lib/utils/errors";
 
 const globalForDeleter = globalThis as unknown as {
@@ -152,4 +153,10 @@ export async function deleteUserAccount(userId: string): Promise<boolean> {
   } catch (error) {
     mapDeletionError(error);
   }
+}
+
+/** The account's email, or null — read before deletion to tidy related rows. */
+export async function findUserEmail(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  return user?.email ?? null;
 }

@@ -20,6 +20,8 @@ import { getAuthUserId } from "@/lib/supabase/server";
 import { getDailyTotals, getMealsForDate } from "@/lib/services/nutrition.service";
 import { handleRouteError } from "@/lib/utils/errors";
 import { userToday } from "@/lib/services/user-calendar.service";
+import { dateStrSchema } from "@/lib/validators/api.schema";
+import { validate } from "@/lib/utils/route-guards";
 
 export async function GET(request: NextRequest) {
   try {
@@ -33,7 +35,12 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     // Fallback: the user's day in their saved zone. (Was the server's UTC day
     // via toISOString — the banned midnight bug, CONTEXT.md.)
-    const date = searchParams.get("date") || (await userToday(userId));
+    const requested = searchParams.get("date");
+    if (requested !== null) {
+      const valid = validate(dateStrSchema, requested, "Invalid date");
+      if (!valid.ok) return valid.response;
+    }
+    const date = requested || (await userToday(userId));
     const full = searchParams.get("full") === "true";
 
     // 3. Return full meal entries (nutrition page) or just totals (dashboard)

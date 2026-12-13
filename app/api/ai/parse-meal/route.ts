@@ -36,7 +36,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getAuthUserId } from "@/lib/supabase/server";
-import { parseMealText } from "@/lib/services/ai.service";
+import { ALREADY_LOGGED_MEAL, parseMealText } from "@/lib/services/ai.service";
+import { mealRequestAlreadyLogged } from "@/lib/repositories/nutrition.repository";
 import { checkMealParserLimit } from "@/lib/middleware/rate-limit";
 import { parseMealRequestSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
@@ -75,6 +76,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // 2b. A retry of a meal that already logged (its response was lost): answer
+  //     at once — no second AI call, no second meal.
+  if (
+    parsed.data.requestId &&
+    (await mealRequestAlreadyLogged(userId, parsed.data.requestId))
+  ) {
+    return NextResponse.json(ALREADY_LOGGED_MEAL, { status: 200 });
+  }
+
   // 3. Rate limit check — only valid requests spend a token
   const rateLimit = await checkMealParserLimit(userId);
   if (rateLimit.limited) {
@@ -94,10 +104,11 @@ export async function POST(request: NextRequest) {
       userId,
       parsed.data.text,
       parsed.data.mealType,
-      parsed.data.date
+      parsed.data.date,
+      parsed.data.requestId
     );
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(result, { status: result.alreadyLogged ? 200 : 201 });
   } catch (error: unknown) {
     // UserFacingError family → its status + message; unknown errors →
     // Sentry + generic message + correlation ID. Never leak internals.

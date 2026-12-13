@@ -498,9 +498,15 @@ export function FoodSearchModal({
                 <div className="py-4 space-y-2">
                   <div className="bg-primary/10 border border-primary/20 rounded-xl p-3">
                     <p className="text-sm font-medium text-primary mb-2">
-                      ✅ Logged {aiParser.data.logged.length} item
-                      {aiParser.data.logged.length !== 1 ? "s" : ""} ·{" "}
-                      {aiParser.data.totalCalories} kcal
+                      {aiParser.data.alreadyLogged ? (
+                        "✅ This meal was already logged — nothing was added twice."
+                      ) : (
+                        <>
+                          ✅ Logged {aiParser.data.logged.length} item
+                          {aiParser.data.logged.length !== 1 ? "s" : ""} ·{" "}
+                          {aiParser.data.totalCalories} kcal
+                        </>
+                      )}
                     </p>
                     <div className="space-y-1">
                       {aiParser.data.logged.map((item, i) => (
@@ -522,7 +528,7 @@ export function FoodSearchModal({
                     </div>
                   </div>
                   <p className="text-[10px] text-text-muted text-center">
-                    via {aiParser.data.provider} · estimates may vary
+                    {aiParser.data.provider && <>via {aiParser.data.provider} · </>}estimates may vary
                   </p>
                 </div>
               )}
