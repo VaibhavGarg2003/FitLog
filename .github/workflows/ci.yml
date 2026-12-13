@@ -119,6 +119,13 @@ jobs:
         # code in the app. A broken formula turns CI red BEFORE it can ship
         # wrong calorie targets to users.
 
+      # Licence check: every package that ships with the app must be under a
+      # licence the project has approved (MIT, Apache-2.0, …). A GPL/AGPL or
+      # unlicensed package three levels deep in a dependency turns CI red here
+      # instead of being discovered after launch. Reads package-lock.json only.
+      - name: Licence check
+        run: npm run licenses:check
+
       # Step 8: Prisma schema validation
       - name: Validate Prisma schema
         run: npx prisma validate

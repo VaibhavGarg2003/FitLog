@@ -32,6 +32,7 @@ import { SigninMethodsCard } from "./_components/signin-methods-card";
 import { SharedLinksCard } from "./_components/shared-links-card";
 import { BuddiesChatCard } from "./_components/buddies-chat-card";
 import { DangerZoneCard } from "./_components/danger-zone-card";
+import { YourDataCard } from "./_components/your-data-card";
 import { InstallAppCard } from "@/components/pwa/install-button";
 import { signOutClient } from "@/lib/offline/sign-out";
 import { useOutbox } from "@/lib/offline/outbox-provider";
@@ -212,6 +213,9 @@ export default function SettingsPage() {
           <BuddiesChatCard />
 
           <SharedLinksCard />
+
+          {/* Download everything + links to the Privacy Policy and Terms */}
+          <YourDataCard />
 
           {/* Permanent account deletion — hidden when not provisioned */}
           <DangerZoneCard />

@@ -337,7 +337,7 @@ describe("updateProfileSchema — timezone rides along", () => {
 describe("onboarding dateOfBirth", () => {
   it("accepts the date input's YYYY-MM-DD and rejects other formats", async () => {
     const { step1Schema } = await import("@/lib/validators/onboarding.schema");
-    const base = { name: "Aman", sex: "MALE" as const };
+    const base = { name: "Aman", sex: "MALE" as const, acceptedLegal: true as const };
     expect(step1Schema.safeParse({ ...base, dateOfBirth: "1998-05-10" }).success).toBe(true);
     // Parseable by new Date() but not a calendar day ageOn() can read.
     expect(step1Schema.safeParse({ ...base, dateOfBirth: "05/10/1998" }).success).toBe(false);
@@ -348,7 +348,7 @@ describe("onboarding dateOfBirth", () => {
 describe("onboarding timezone (Step 1)", () => {
   it("is optional, and validated when given", async () => {
     const { step1Schema } = await import("@/lib/validators/onboarding.schema");
-    const base = { name: "Aman", sex: "MALE" as const, dateOfBirth: "1998-05-10" };
+    const base = { name: "Aman", sex: "MALE" as const, dateOfBirth: "1998-05-10", acceptedLegal: true as const };
     expect(step1Schema.safeParse(base).success).toBe(true);
     expect(step1Schema.safeParse({ ...base, timezone: "Asia/Kolkata" }).success).toBe(true);
     expect(step1Schema.safeParse({ ...base, timezone: "+05:30" }).success).toBe(false);

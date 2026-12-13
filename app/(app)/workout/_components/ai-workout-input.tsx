@@ -40,6 +40,7 @@ import {
 } from "@/stores/workout-draft-store";
 import { reviewFromParse, type ReviewDraft } from "@/lib/workout/ai-draft";
 import { AIWorkoutReview } from "./ai-workout-review";
+import { AiInputNotice } from "@/components/shared/ai-input-notice";
 
 interface AIWorkoutInputProps {
   date: string;
@@ -310,6 +311,8 @@ export function AIWorkoutInput({
         disabled={parse.isPending}
         className="w-full bg-background border border-border rounded-xl p-3 text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none focus:border-primary/50"
       />
+
+      <AiInputNotice />
 
       <div className="flex items-center justify-between gap-3">
         <p className="text-[10px] text-text-muted">

@@ -22,6 +22,7 @@ import { djangoPublicFetch } from "@/lib/services/django.service";
 import { getAuthUserId } from "@/lib/supabase/server";
 import { APP_NAME } from "@/lib/utils/constants";
 import { CopyPlanButton } from "./copy-button";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 interface SharedExercise {
   exerciseId: string;
@@ -200,7 +201,11 @@ export default async function SharePage({
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="w-full max-w-md">{children}</div>
+      <div className="w-full max-w-md">
+        {children}
+        {/* A public page: visitors who have never signed up land here. */}
+        <LegalLinks className="mt-8" />
+      </div>
     </div>
   );
 }

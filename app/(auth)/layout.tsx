@@ -8,6 +8,7 @@
 import Link from "next/link";
 import { Dumbbell } from "lucide-react";
 import { APP_NAME } from "@/lib/utils/constants";
+import { AgreementLine } from "@/components/legal/legal-links";
 
 export default function AuthLayout({
   children,
@@ -30,7 +31,12 @@ export default function AuthLayout({
       </header>
 
       <div className="flex-1 flex items-center justify-center px-4 pb-12">
-        <div className="w-full max-w-sm">{children}</div>
+        <div className="w-full max-w-sm">
+          {children}
+          {/* Shown under every sign-in / sign-up form, including the Google
+              button — whichever way someone comes in, they have been told. */}
+          <AgreementLine className="mt-8" />
+        </div>
       </div>
     </div>
   );

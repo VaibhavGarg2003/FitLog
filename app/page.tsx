@@ -28,6 +28,7 @@ import { getAuthUserId } from "@/lib/supabase/server";
 import { isUserOnboarded } from "@/lib/repositories/profile.repository";
 import { UserMenu } from "@/components/shared/user-menu";
 import { InstallButton } from "@/components/pwa/install-button";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 
 export default async function LandingPage() {
@@ -177,8 +178,11 @@ export default async function LandingPage() {
       </main>
 
       {/* ── Footer ── */}
-      <footer className="text-center py-6 text-text-muted text-sm border-t border-border">
-        © {new Date().getFullYear()} {APP_NAME}. Track honestly. Train smart.
+      <footer className="text-center py-6 text-text-muted text-sm border-t border-border space-y-2">
+        <p>
+          © {new Date().getFullYear()} {APP_NAME}. Track honestly. Train smart.
+        </p>
+        <LegalLinks />
       </footer>
     </div>
   );

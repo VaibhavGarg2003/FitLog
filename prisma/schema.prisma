@@ -155,6 +155,15 @@ model Profile {
   isOnboarded     Boolean  @default(false) @map("is_onboarded")
   // We track if onboarding is complete. If false, redirect to /onboarding.
 
+  // ── Consent to the Terms + Privacy Policy ──
+  // Which version the user agreed to, and when. Written at onboarding (the
+  // checkbox in Step 1) and again whenever LEGAL_VERSION in
+  // lib/legal/config.ts is bumped and the user agrees to the new one.
+  // Null for accounts created before the documents existed: the app shell
+  // shows them the notice banner until they agree.
+  legalVersion    String?   @map("legal_version")
+  legalAcceptedAt DateTime? @map("legal_accepted_at")
+
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

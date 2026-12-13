@@ -6,8 +6,18 @@
  * ────────────────────────────────
  * - Catches unhandled JavaScript errors (TypeError, ReferenceError)
  * - Catches unhandled Promise rejections (API call fails silently)
- * - Records session replays (video of what the user did before crash)
  * - Tracks performance (how long pages take to load)
+ *
+ * WHAT IT DELIBERATELY DOES NOT DO: SESSION REPLAY
+ * ────────────────────────────────────────────────
+ * Replay records a reconstruction of the screen and sends it to Sentry.
+ * This app's screens are a person's weight, meals and private chats. Even
+ * with all text masked that is a recording of health-related activity going
+ * to a third party, and it is not needed to run the app — which is exactly
+ * the kind of tracking that needs a consent banner. Error reports alone are
+ * enough to fix bugs, so Replay stays off and the app needs no banner.
+ * Do not add replayIntegration() back without adding a consent step and
+ * updating the Privacy Policy (app/(legal)/privacy/page.tsx).
  *
  * All this data is sent to Sentry's servers asynchronously
  * (fire-and-forget) — the user never notices.
@@ -31,22 +41,9 @@ Sentry.init({
   // monitoring. 100% would be expensive and noisy. 10% is enough
   // to spot slow pages.
 
-  replaysSessionSampleRate: 0.05,
-  // Record 5% of all sessions as replays (video-like reconstruction).
-  // Helps debug "it doesn't work" reports.
-
-  replaysOnErrorSampleRate: 1.0,
-  // Record 100% of sessions that have an ERROR. If something crashes,
-  // we always want to see what the user did leading up to it.
-
-  integrations: [
-    Sentry.replayIntegration({
-      // Mask all text and block all media by default (privacy).
-      // We can unmask specific elements if needed.
-      maskAllText: true,
-      blockAllMedia: true,
-    }),
-  ],
+  sendDefaultPii: false,
+  // Explicit, though it is the default: never attach cookies, request
+  // bodies or user identity to an error report.
 
   // Don't send errors in development
   enabled: process.env.NODE_ENV === "production",

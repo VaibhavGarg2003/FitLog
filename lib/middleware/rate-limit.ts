@@ -210,6 +210,25 @@ const handleLookupLimiter = (() => {
   });
 })();
 
+/**
+ * Account Export Rate Limiter
+ * ───────────────────────────
+ * 5 downloads per user per hour. An export reads every table the user owns,
+ * so it is the most expensive single request in the app; nobody needs more
+ * than a couple in a row. Fails open like the others: being unable to
+ * download your own data because Redis blipped would be the worse failure.
+ */
+const accountExportLimiter = (() => {
+  const redis = getRedis();
+  if (!redis) return null;
+
+  return new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(5, "1 h"),
+    prefix: "fitlog:account:export",
+  });
+})();
+
 export interface RateLimitResult {
   limited: boolean;
   remaining?: number;
@@ -279,4 +298,19 @@ export async function checkHandleLookupLimit(
   }
 
   return runLimit(handleLookupLimiter, userId, "handle lookup");
+}
+
+/**
+ * Check the "Download my data" limit.
+ *
+ * @returns { limited: false } if Redis is not configured (development mode)
+ */
+export async function checkAccountExportLimit(
+  userId: string
+): Promise<RateLimitResult> {
+  if (!accountExportLimiter) {
+    return { limited: false };
+  }
+
+  return runLimit(accountExportLimiter, userId, "account export");
 }

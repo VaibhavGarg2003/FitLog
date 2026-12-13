@@ -41,7 +41,8 @@ import {
   retireActiveGoals,
 } from "@/lib/repositories/progress.repository";
 import { type OnboardingFormData } from "@/lib/validators/onboarding.schema";
-import { NotFoundError } from "@/lib/utils/errors";
+import { NotFoundError, ValidationError } from "@/lib/utils/errors";
+import { LEGAL_VERSION, MIN_AGE } from "@/lib/legal/config";
 import {
   ageOn,
   calendarDayToDbDate,
@@ -85,6 +86,15 @@ export async function completeOnboarding(
   // 1. Age from date of birth, on the user's day — the same calendar math the
   //    Step 4 preview uses, so the previewed plan and the saved plan match.
   const age = ageOn(formData.dateOfBirth, today);
+
+  // The authoritative age gate. The form schema checks the same rule, but it
+  // runs before the user's zone is known and so allows a day of slack; this
+  // is the exact answer on the user's own calendar day.
+  if (age < MIN_AGE) {
+    throw new ValidationError(
+      `You must be at least ${MIN_AGE} years old to use FitLog.`
+    );
+  }
 
   // 2. Build the goal row when the user set a REAL target (not Maintain and
   //    not skipped). A different target weight is what makes a goal meaningful.
@@ -156,6 +166,11 @@ export async function completeOnboarding(
       // undefined (not null) when unknown, so re-onboarding never wipes a
       // zone that was already synced.
       timezone: options.timezone,
+      // Consent: the schema only lets a request through with the box ticked
+      // (acceptedLegal: true), so reaching this line IS the agreement. Record
+      // which documents were agreed to, and when.
+      legalVersion: LEGAL_VERSION,
+      legalAcceptedAt: new Date(),
       tdee: calculated.tdee,
       targetCalories: calculated.targetCalories,
       targetProtein: calculated.targetProtein,

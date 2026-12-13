@@ -58,6 +58,20 @@ export async function djangoPublicFetch<T = unknown>(
   return rawFetch<T>(path, {});
 }
 
+/**
+ * Call an authenticated Django endpoint with a token the caller ALREADY has.
+ *
+ * For work that continues after the response has started (the streamed data
+ * export): reading the session cookies is only possible while the request is
+ * still open, so the route fetches the token first and passes it in here.
+ */
+export async function djangoFetchWithToken<T = unknown>(
+  path: string,
+  token: string
+): Promise<DjangoResponse<T>> {
+  return rawFetch<T>(path, { token });
+}
+
 async function rawFetch<T>(
   path: string,
   { method = "GET", body, token }: { method?: string; body?: unknown; token?: string }

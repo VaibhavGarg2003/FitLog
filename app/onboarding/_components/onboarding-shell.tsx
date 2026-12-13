@@ -85,10 +85,13 @@ export function OnboardingShell({ userId }: { userId: string }) {
     // Validate the complete form data
     const validation = onboardingSchema.safeParse(formData);
     if (!validation.success) {
-      const firstError = Object.values(
-        validation.error.flatten().fieldErrors
-      )[0]?.[0];
+      const fieldErrors = validation.error.flatten().fieldErrors;
+      const firstError = Object.values(fieldErrors)[0]?.[0];
       setError(firstError || "Please fill in all required fields.");
+      // The consent box is in Step 1. Someone whose saved progress was already
+      // past Step 1 when the box was added has never seen it — take them to
+      // it instead of leaving them on Step 5 with nothing to tick.
+      if (fieldErrors.acceptedLegal) setStep(1);
       return;
     }
 

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
+import { APP_NAME } from "@/lib/utils/constants";
+import { MIN_AGE } from "@/lib/legal/config";
 import { useOnboardingStore } from "@/stores/onboarding-store";
 import { step1Schema } from "@/lib/validators/onboarding.schema";
 import { cn } from "@/lib/utils/cn";
@@ -19,6 +22,7 @@ export function Step1Identity() {
       dateOfBirth: formData.dateOfBirth,
       sex: formData.sex,
       timezone: formData.timezone,
+      acceptedLegal: formData.acceptedLegal,
     });
 
     if (!validation.success) {
@@ -137,6 +141,51 @@ export function Step1Identity() {
         />
         {errors.timezone && (
           <p className="mt-1 text-sm text-red-400">{errors.timezone}</p>
+        )}
+      </div>
+
+      {/* Consent — Terms + Privacy Policy, and the health details the next
+          steps ask for. Never pre-ticked: consent has to be an action. It sits
+          here rather than on the sign-up form so that people who arrive via
+          "Continue with Google" (and never see that form) are asked too. */}
+      <div>
+        <label
+          htmlFor="onboarding-accept-legal"
+          className={cn(
+            "flex items-start gap-3 rounded-xl border p-4 cursor-pointer transition-colors",
+            errors.acceptedLegal
+              ? "border-red-500"
+              : formData.acceptedLegal
+                ? "border-primary bg-primary/5"
+                : "border-border"
+          )}
+        >
+          <input
+            id="onboarding-accept-legal"
+            type="checkbox"
+            checked={formData.acceptedLegal === true}
+            onChange={(e) =>
+              // `undefined`, not `false`: the field's type is the literal `true`.
+              updateFormData({ acceptedLegal: e.target.checked ? true : undefined })
+            }
+            className="mt-0.5 h-5 w-5 shrink-0 accent-primary"
+          />
+          <span className="text-sm text-text-secondary leading-relaxed">
+            I am {MIN_AGE} or older. I agree to the{" "}
+            <Link href="/terms" target="_blank" className="text-accent hover:underline">
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" target="_blank" className="text-accent hover:underline">
+              Privacy Policy
+            </Link>
+            , and I consent to {APP_NAME} storing and processing the health and
+            fitness details I enter (such as my weight, meals and workouts) to
+            run the app. {APP_NAME} is not medical advice.
+          </span>
+        </label>
+        {errors.acceptedLegal && (
+          <p className="mt-1 text-sm text-red-400">{errors.acceptedLegal}</p>
         )}
       </div>
 

@@ -9,6 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "licenses": "node scripts/third-party-notices.mjs",
+    "licenses:check": "node scripts/third-party-notices.mjs --check",
     "migrate": "prisma migrate deploy",
     "migrate:prod": "dotenv -e .env.prod.local -- prisma migrate deploy",
     "db:push": "prisma db push",

@@ -400,3 +400,10 @@ export const aiImportSchema = z
 export const deleteAccountSchema = z.object({
   confirm: z.literal("DELETE"),
 });
+
+// ── Legal consent (banner for existing accounts) ─────────────────────────
+// The client echoes the version of the Terms + Privacy Policy it displayed;
+// the route compares it with the current one before recording agreement.
+export const acceptLegalSchema = z.object({
+  version: z.string().min(1).max(32),
+});

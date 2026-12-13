@@ -18,6 +18,11 @@ Sentry.init({
 
   tracesSampleRate: 0.1,
 
+  sendDefaultPii: false,
+  // Explicit, though it is the default: never attach cookies, request
+  // bodies or user identity to an error report. Request bodies here are
+  // meals, weights and chat messages.
+
   // Don't send errors in development
   enabled: process.env.NODE_ENV === "production",
 });

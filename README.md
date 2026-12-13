@@ -131,6 +131,19 @@ npm test                                        # unit tests
 TEST_DATABASE_URL=postgresql://… npm test
 ```
 
+## Privacy and legal
+
+The app stores health-related data, so the legal layer is built into the code, not bolted on as static pages:
+
+- **[Privacy Policy](app/(legal)/privacy/page.tsx) and [Terms](app/(legal)/terms/page.tsx)** are generated from one config file ([lib/legal/config.ts](lib/legal/config.ts)). The list of outside providers, the retention periods, the minimum age and the consent wording all come from it, and the nightly chat clean-up job deletes by the same retention constants the policy prints.
+- **Consent is recorded, with its version.** Onboarding asks for agreement and stores which version of the documents was accepted and when. When the version changes, signed-in users see a notice until they agree again.
+- **Adults only.** The age check runs on the server, on the user's own calendar day.
+- **Download my data** streams everything a user has stored as one JSON file ([account-export.service.ts](lib/services/account-export.service.ts)), so the size of an account never hits a response limit. **Delete account** removes it through a database role that can do nothing else.
+- **No tracking that needs a cookie banner.** Sign-in cookies only; no analytics, no ads, no session recording.
+- **AI is disclosed where it is used.** A notice sits under every box whose text is sent to an AI provider.
+- **A production build fails without a contact address**, so the policy can never ship without a way to reach the operator.
+- **[SECURITY.md](SECURITY.md)** says how to report a vulnerability, **[docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md)** is the breach runbook, and CI blocks any dependency under an unapproved licence ([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
 ## Trade-offs and next steps
 
 - **Offline covers logging sets, not the whole app.** The service worker caches only the offline fallback page and never caches API responses or app assets. Queued sets live in IndexedDB until they sync.
@@ -167,6 +180,7 @@ The Settings "sign-in methods" card needs the `private.user_has_password()` help
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Optional: source-map uploads |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional: CAPTCHA on sign-in |
 | `CRON_SECRET` | Optional: protects `/api/health` |
+| `LEGAL_CONTACT_EMAIL` | Contact address shown in the Privacy Policy, Terms and `security.txt`. Required for a production build |
 
 ## Project structure
 
@@ -184,4 +198,4 @@ proxy.ts             session refresh and route protection for matched requests
 
 ---
 
-Built by **Vaibhav Garg** · [GitHub](https://github.com/VaibhavGarg2003)
+Built by **Vaibhav Garg** · [GitHub](https://github.com/VaibhavGarg2003) · Released under the [MIT licence](LICENSE)

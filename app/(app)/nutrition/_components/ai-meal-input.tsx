@@ -27,6 +27,7 @@
 
 import { useState } from "react";
 import { useAIMealParser } from "@/lib/hooks/use-ai-meal-parser";
+import { AiInputNotice } from "@/components/shared/ai-input-notice";
 
 interface AIMealInputProps {
   date: string;
@@ -86,9 +87,11 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
             disabled={parser.isPending}
           />
 
+          <AiInputNotice />
+
           <div className="flex items-center justify-between">
             <p className="text-[10px] text-text-muted">
-              Powered by Gemini AI • Estimates may vary
+              AI estimate • Check it before you save
             </p>
             <button
               onClick={handleParse}

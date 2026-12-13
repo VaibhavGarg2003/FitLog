@@ -31,9 +31,15 @@ import {
   deleteReportsBefore,
   deleteRequestEventsBefore,
 } from "@/lib/repositories/social.repository";
+import {
+  CHAT_MESSAGE_RETENTION_DAYS,
+  CHAT_REPORT_RETENTION_DAYS,
+} from "@/lib/legal/config";
 
-export const MESSAGE_RETENTION_DAYS = 90;
-export const REPORT_RETENTION_DAYS = 90;
+// The numbers come from lib/legal/config.ts because the Privacy Policy prints
+// them: what users are told and what this job does are the same constants.
+export const MESSAGE_RETENTION_DAYS = CHAT_MESSAGE_RETENTION_DAYS;
+export const REPORT_RETENTION_DAYS = CHAT_REPORT_RETENTION_DAYS;
 const REQUEST_EVENT_RETENTION_DAYS = 2;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BATCH_SIZE = 1000;
