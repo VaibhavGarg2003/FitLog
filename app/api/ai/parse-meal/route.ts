@@ -80,22 +80,26 @@ export async function POST(request: NextRequest) {
   //     logged (its response was lost) is answered at once; a duplicate that
   //     arrives while the first copy is still running waits for it instead of
   //     calling the AI again.
-  const { requestId } = parsed.data;
-  if (requestId) {
-    const claim = await beginMealRequest(userId, requestId);
-    if (claim === "done") return NextResponse.json(ALREADY_LOGGED_MEAL, { status: 200 });
-    if (claim === "in-progress") {
+  let claimed: { requestId: string; claimToken: string } | undefined;
+  if (parsed.data.requestId) {
+    const claim = await beginMealRequest(userId, parsed.data.requestId);
+    if (claim.status === "done") return NextResponse.json(ALREADY_LOGGED_MEAL, { status: 200 });
+    if (claim.status === "in-progress") {
       return NextResponse.json(
         { code: "IN_PROGRESS", error: "This meal is still being logged. Check your list in a moment." },
         { status: 409 }
       );
     }
+    claimed = { requestId: parsed.data.requestId, claimToken: claim.token };
   }
+  // Nothing was logged: free OUR claim so the user can simply try again.
+  const release = () =>
+    claimed ? releaseMealRequest(userId, claimed.requestId, claimed.claimToken) : Promise.resolve();
 
   // 3. Rate limit check — only valid requests spend a token
   const rateLimit = await checkMealParserLimit(userId);
   if (rateLimit.limited) {
-    if (requestId) await releaseMealRequest(userId, requestId);
+    await release();
     return NextResponse.json(
       {
         error: "Daily AI limit reached. Please use the manual food search.",
@@ -113,13 +117,12 @@ export async function POST(request: NextRequest) {
       parsed.data.text,
       parsed.data.mealType,
       parsed.data.date,
-      requestId
+      claimed
     );
 
     return NextResponse.json(result, { status: result.alreadyLogged ? 200 : 201 });
   } catch (error: unknown) {
-    // Nothing was logged: free the claim so the user can simply try again.
-    if (requestId) await releaseMealRequest(userId, requestId).catch(() => {});
+    await release().catch(() => {});
     // UserFacingError family → its status + message; unknown errors →
     // Sentry + generic message + correlation ID. Never leak internals.
     return handleRouteError(error, "POST /api/ai/parse-meal");

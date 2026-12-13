@@ -16,16 +16,14 @@ import { z } from "zod";
 import { createClient, getAuthUserId } from "@/lib/supabase/server";
 import {
   deleteUserAccount,
+  findRegistrationDetails,
   isAccountDeletionProvisioned,
+  recordAccountDeletion,
+  withdrawAccountDeletionRecord,
 } from "@/lib/repositories/account.repository";
 import { deleteAccountSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
 import { removeBetaInvite } from "@/lib/repositories/beta-invite.repository";
-import { forgetMember } from "@/lib/auth/member";
-import {
-  findRegistrationDetails,
-  recordAccountDeletion,
-} from "@/lib/repositories/account.repository";
 
 export async function GET() {
   try {
@@ -67,23 +65,59 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Read the registration details first: the users row is about to go.
-    const registration = await findRegistrationDetails(userId);
-    await deleteUserAccount(userId);
-    forgetMember(userId);
-    if (registration) {
-      // Kept 180 days by law, then removed by the nightly job (Privacy §6).
-      await recordAccountDeletion(userId, registration);
-      // The invite list holds the address too; a deleted account's must go.
-      await removeBetaInvite(registration.email);
+    const supabase = await createClient();
+
+    // ORDER MATTERS (Codex review, launch round 2):
+    // 1. Write the legally required registration record FIRST (kept 180 days,
+    //    Privacy §6). If that fails, nothing has been deleted yet.
+    // 2. Delete the account. If THAT fails, withdraw the record again, so a
+    //    living account never carries a deletion record.
+    // A retry repeats both steps safely: the record is keyed by user id.
+    const registration = await registrationDetails(userId, supabase);
+    if (registration) await recordAccountDeletion(userId, registration);
+    try {
+      await deleteUserAccount(userId);
+    } catch (error) {
+      await withdrawAccountDeletionRecord(userId).catch(() => {});
+      throw error;
     }
 
+    // The account is gone. What follows is tidying: it must not turn a
+    // successful deletion into an error the browser would show.
+    if (registration) {
+      // The invite list holds the address too; a deleted account's must go.
+      await removeBetaInvite(registration.email).catch((error) =>
+        console.error("[account] invite cleanup failed:", error)
+      );
+    }
     // Mandatory: JWT remains valid until expiry even after auth.users is gone.
-    const supabase = await createClient();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut().catch(() => {});
 
     return NextResponse.json({ deleted: true });
   } catch (error) {
     return handleRouteError(error, "DELETE /api/account");
   }
+}
+
+/**
+ * The details to keep after deletion: from the FitLog users row, or — for
+ * someone who signed up but never finished onboarding — from their login.
+ */
+async function registrationDetails(
+  userId: string,
+  supabase: Awaited<ReturnType<typeof createClient>>
+): Promise<{ email: string; name: string | null; createdAt: Date } | null> {
+  const fromProfile = await findRegistrationDetails(userId);
+  if (fromProfile) return fromProfile;
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) return null;
+  const metadata = user.user_metadata as { full_name?: string; name?: string } | undefined;
+  return {
+    email: user.email,
+    name: metadata?.full_name ?? metadata?.name ?? null,
+    createdAt: new Date(user.created_at),
+  };
 }

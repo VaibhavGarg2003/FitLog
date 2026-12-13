@@ -42,6 +42,24 @@ import {
   isReturnPath,
 } from "@/lib/utils/pending-invite";
 
+const MAINTENANCE_OPEN_PAGES = ["/", "/privacy", "/terms", "/maintenance"];
+
+/** The maintenance answer for this request, or null when it may go ahead. */
+function maintenanceResponse(request: NextRequest, pathname: string): NextResponse | null {
+  if (process.env.MAINTENANCE_MODE !== "true") return null;
+  if (pathname === "/api/health" || MAINTENANCE_OPEN_PAGES.includes(pathname)) return null;
+  if (pathname.startsWith("/api/")) {
+    return NextResponse.json(
+      { error: "FitLog is under maintenance. Please try again shortly." },
+      { status: 503, headers: { "Retry-After": "600" } }
+    );
+  }
+  const url = request.nextUrl.clone();
+  url.pathname = "/maintenance";
+  url.search = "";
+  return NextResponse.rewrite(url, { status: 503 });
+}
+
 // Routes that require authentication
 const PROTECTED_ROUTES = [
   "/dashboard",
@@ -101,22 +119,14 @@ export async function proxy(request: NextRequest) {
     return response;
   };
 
-  // Step 2b: Maintenance mode (MAINTENANCE_MODE=true on Vercel) — every API
-  // write answers 503 while the database is being restored, so nothing is
-  // written between the backup and the end of the restore. Reads, signing in
-  // and signing out keep working. (docs/BACKUP_AND_RESTORE.md)
-  if (
-    process.env.MAINTENANCE_MODE === "true" &&
-    pathname.startsWith("/api/") &&
-    !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
-    pathname !== "/api/auth/login" &&
-    pathname !== "/api/auth/logout"
-  ) {
-    return NextResponse.json(
-      { error: "FitLog is under maintenance. Please try again shortly." },
-      { status: 503, headers: { "Retry-After": "600" } }
-    );
-  }
+  // Step 2b: Maintenance mode (MAINTENANCE_MODE=true on Vercel) — while the
+  // database is being restored, nothing may touch it. Every API call answers
+  // 503 and every signed-in page shows /maintenance. Reads are included on
+  // purpose: some reads write (opening a reset link creates a grant, starting
+  // a page can reap sessions). Only the public pages and the health check
+  // stay up. (docs/BACKUP_AND_RESTORE.md)
+  const maintenance = maintenanceResponse(request, pathname);
+  if (maintenance) return maintenance;
 
   // Step 3a: A tab may only act as the account it was opened for
   // (lib/utils/expected-user.ts). Checked here once for every API route.

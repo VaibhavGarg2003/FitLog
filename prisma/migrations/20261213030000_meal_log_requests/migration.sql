@@ -16,6 +16,7 @@ CREATE TABLE "meal_log_requests" (
     "request_id" UUID NOT NULL,
     "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "completed_at" TIMESTAMP(3),
+    "claim_token" UUID,
 
     CONSTRAINT "meal_log_requests_pkey" PRIMARY KEY ("user_id","request_id")
 );

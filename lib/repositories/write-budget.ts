@@ -20,7 +20,8 @@
  */
 
 import type { Prisma } from "@prisma/client";
-import { TooManyRequestsError } from "@/lib/utils/errors";
+import { ServiceUnavailableError, TooManyRequestsError } from "@/lib/utils/errors";
+import { isLockTimeout } from "@/lib/repositories/prisma-errors";
 
 export const DAILY_WRITE_LIMITS = {
   /** Food rows logged (manual + AI meals). */
@@ -58,8 +59,27 @@ export async function lockWriteBudget(
   kind: BudgetKind
 ): Promise<void> {
   const key = `fitlog:write-budget:${kind}:${userId}`;
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  // Wait at most LOCK_WAIT for the lock, well inside Prisma's 5-second
+  // interactive-transaction limit. Without a bound, a long queue expired the
+  // whole transaction and surfaced as an unexplained 500 (Codex review,
+  // launch round 2). Now the caller gets a clear "busy, try again" (503).
+  await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '${LOCK_WAIT_MS}ms'`);
+  try {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+  } catch (error) {
+    if (isLockTimeout(error)) throw busyError();
+    throw error;
+  }
 }
+
+/** How long a write waits for its account's budget lock. */
+const LOCK_WAIT_MS = 3000;
+
+const busyError = () =>
+  new ServiceUnavailableError(
+    "FitLog is busy saving your other changes. Please try again in a moment.",
+    5
+  );
 
 /** Rows newer than this count towards today's budget. */
 export const budgetWindowStart = (now = new Date()) => new Date(now.getTime() - ONE_DAY_MS);

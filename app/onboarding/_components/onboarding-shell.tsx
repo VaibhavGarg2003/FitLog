@@ -115,11 +115,13 @@ export function OnboardingShell({ userId }: { userId: string }) {
 
       const data = await res.json().catch(() => ({}));
       if (res.status === 409 && data.code === "LEGAL_UPDATED") {
-        // The documents changed while this wizard was open: show them again.
+        // The documents changed while this wizard was open. This page's code
+        // still carries the OLD version, so ticking the box again here would
+        // be refused forever: clear the tick, go back to step 1 (both saved
+        // with the rest of the progress), and reload to get the current page.
         updateFormData({ acceptedLegal: undefined, legalVersion: undefined });
         setStep(1);
-        setError(data.error);
-        setIsSubmitting(false);
+        window.location.reload();
         return;
       }
       if (!res.ok) {

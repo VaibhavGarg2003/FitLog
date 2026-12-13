@@ -39,10 +39,13 @@ const PERMISSIVE = /^(MIT|ISC|0BSD|BSD-2-Clause|BSD-3-Clause|Apache-2\.0|Unlicen
  * Weak copyleft: fine to USE unmodified as a separate library, which is all
  * this project does. Changes to that library itself would have to be shared.
  *
- * EPL-2.0 belongs here with MPL-2.0: both are file-level copyleft (only
- * modified files of the library itself must be shared). It arrives through
+ * EPL-2.0 belongs here with MPL-2.0: both are file-level copyleft. Using the
+ * library unmodified is fine; changes to its own files would have to be
+ * shared, and anyone who REDISTRIBUTES it (even unmodified) must keep its
+ * licence and notices and say where its source is available — which is why
+ * it is listed in THIRD_PARTY_NOTICES.md with its licence. It arrives through
  * the Prisma CLI's Studio (elkjs, a graph-layout library), a developer tool
- * that is installed with the CLI but never imported by the app.
+ * that is installed with the CLI but never imported by, or shipped in, the app.
  */
 const WEAK_COPYLEFT = /^(LGPL-[\d.]+(-only|-or-later)?|MPL-2\.0|EPL-2\.0)$/;
 

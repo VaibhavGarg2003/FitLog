@@ -85,16 +85,21 @@ describe("proxy: business APIs are for members (finished onboarding)", () => {
 });
 
 describe("proxy: maintenance mode", () => {
-  it("refuses API writes but allows reads and sign-out", async () => {
+  it("answers 503 to every API call (reads too) and shows the maintenance page", async () => {
     vi.stubEnv("MAINTENANCE_MODE", "true");
     try {
       signedInAs("user-a");
       const write = await proxy(new NextRequest("https://fitlog.test/api/nutrition/log", { method: "POST" }));
       expect(write.status).toBe(503);
       const read = await proxy(new NextRequest("https://fitlog.test/api/nutrition/daily"));
-      expect(read.status).toBe(200);
-      const logout = await proxy(new NextRequest("https://fitlog.test/api/auth/logout", { method: "POST" }));
-      expect(logout.status).toBe(200);
+      expect(read.status).toBe(503);
+      const resetLink = await proxy(new NextRequest("https://fitlog.test/auth/reset?token_hash=x&type=recovery"));
+      expect(resetLink.status).toBe(503);
+      expect(resetLink.headers.get("x-middleware-rewrite")).toContain("/maintenance");
+      const health = await proxy(new NextRequest("https://fitlog.test/api/health"));
+      expect(health.status).toBe(200);
+      const home = await proxy(new NextRequest("https://fitlog.test/"));
+      expect(home.status).toBe(200);
     } finally {
       vi.unstubAllEnvs();
     }

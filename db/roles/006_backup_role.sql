@@ -78,9 +78,36 @@ ALTER DEFAULT PRIVILEGES FOR ROLE fitlog_migrate IN SCHEMA public
 
 -- Read-only windows onto the login tables (see WHY VIEWS above). Plain views
 -- (not security_invoker), owned by postgres, so they read with its rights.
+--
+-- Only the WRITABLE columns: Supabase's auth tables have generated columns
+-- (e.g. auth.identities.email), which Postgres computes itself and which a
+-- restore cannot COPY back in (Codex review, launch round 2). The column list
+-- is read from the live table, so RE-RUN THIS SCRIPT after a Supabase auth
+-- upgrade adds columns — the views (and so the backups) do not grow by
+-- themselves.
 CREATE SCHEMA IF NOT EXISTS private;
-CREATE OR REPLACE VIEW private.backup_auth_users AS SELECT * FROM auth.users;
-CREATE OR REPLACE VIEW private.backup_auth_identities AS SELECT * FROM auth.identities;
+DO $$
+DECLARE
+  source text;
+  columns text;
+BEGIN
+  FOREACH source IN ARRAY ARRAY['users', 'identities'] LOOP
+    SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum)
+      INTO columns
+      FROM pg_attribute a
+      JOIN pg_class c ON c.oid = a.attrelid
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'auth' AND c.relname = source
+       AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated = '';
+    IF columns IS NULL THEN
+      RAISE EXCEPTION '006: auth.% not found', source;
+    END IF;
+    -- DROP first: CREATE OR REPLACE cannot remove columns from a view.
+    EXECUTE format('DROP VIEW IF EXISTS private.%I', 'backup_auth_' || source);
+    EXECUTE format('CREATE VIEW private.%I AS SELECT %s FROM auth.%I',
+                   'backup_auth_' || source, columns, source);
+  END LOOP;
+END $$;
 REVOKE ALL ON private.backup_auth_users, private.backup_auth_identities FROM PUBLIC;
 -- Supabase's API roles must never see these, whatever default privileges say.
 DO $$
@@ -126,6 +153,22 @@ BEGIN
        (SELECT viewowner FROM pg_views WHERE schemaname = 'private' AND viewname = 'backup_auth_users'),
        'auth.users', 'SELECT') THEN
     RAISE EXCEPTION '006 verification failed: view owner cannot read auth.users';
+  END IF;
+
+  -- No generated column may reach the backup: a restore could not load it.
+  IF EXISTS (
+    SELECT 1
+      FROM pg_attribute v
+      JOIN pg_class vc ON vc.oid = v.attrelid
+      JOIN pg_namespace vn ON vn.oid = vc.relnamespace AND vn.nspname = 'private'
+      JOIN pg_namespace an ON an.nspname = 'auth'
+      JOIN pg_class ac ON ac.relnamespace = an.oid
+                      AND ac.relname = substr(vc.relname, length('backup_auth_') + 1)
+      JOIN pg_attribute t ON t.attrelid = ac.oid AND t.attname = v.attname
+     WHERE vc.relname IN ('backup_auth_users', 'backup_auth_identities')
+       AND v.attnum > 0 AND t.attgenerated <> ''
+  ) THEN
+    RAISE EXCEPTION '006 verification failed: a generated auth column is in a backup view';
   END IF;
 
   -- The app and API roles must not be able to read the login views.

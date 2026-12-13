@@ -115,6 +115,7 @@ export async function logMealFoods(
       fat: number;
     }>;
     requestId?: string;
+    claimToken?: string;
   }
 ) {
   return logFoodsBatch(userId, data);

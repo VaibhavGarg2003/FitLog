@@ -10,35 +10,16 @@
  * onboarding — which is where the invite, the 18+ rule and legal consent
  * are enforced.
  *
- * The proxy checks this once for every /api request (proxy.ts). A positive
- * answer is cached briefly per server instance, so members pay for one
- * indexed lookup every few minutes, not per request. Negative answers are
- * never cached: someone who just finished onboarding is let in at once.
+ * The proxy checks this once for every /api request (proxy.ts) with one
+ * primary-key lookup. Deliberately NOT cached: a cache in one server instance
+ * cannot be invalidated from another, so a deleted account could keep using
+ * the APIs for the cache's lifetime (Codex review, launch round 2).
  */
 
 import { isUserOnboarded } from "@/lib/repositories/profile.repository";
 
-const MEMBER_CACHE_MS = 5 * 60 * 1000;
-const MAX_CACHED = 5_000;
-const members = new Map<string, number>(); // userId → cached until (ms)
-
-export async function isMember(userId: string, now = Date.now()): Promise<boolean> {
-  const cachedUntil = members.get(userId);
-  if (cachedUntil !== undefined && cachedUntil > now) return true;
-
-  const member = await isUserOnboarded(userId);
-  if (member) {
-    if (members.size >= MAX_CACHED) members.clear(); // bounded memory, simplest eviction
-    members.set(userId, now + MEMBER_CACHE_MS);
-  } else {
-    members.delete(userId);
-  }
-  return member;
-}
-
-/** Forget a cached membership (account deleted on this instance). */
-export function forgetMember(userId: string): void {
-  members.delete(userId);
+export async function isMember(userId: string): Promise<boolean> {
+  return isUserOnboarded(userId);
 }
 
 /**

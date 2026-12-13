@@ -28,6 +28,9 @@ CREATE TABLE "account_deletion_records" (
 );
 
 -- CreateIndex
+CREATE UNIQUE INDEX "account_deletion_records_user_id_key" ON "account_deletion_records"("user_id");
+
+-- CreateIndex
 CREATE INDEX "account_deletion_records_deleted_at_idx" ON "account_deletion_records"("deleted_at");
 
 -- ── Row Level Security ──────────────────────────────────────────────

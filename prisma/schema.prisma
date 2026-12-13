@@ -1148,6 +1148,9 @@ model MealLogRequest {
   requestId   String    @map("request_id") @db.Uuid
   createdAt   DateTime  @default(now()) @map("created_at")
   completedAt DateTime? @map("completed_at")
+  // Who holds an AI meal's claim. Changes when a stale claim is taken over,
+  // so the earlier holder can no longer release or complete it.
+  claimToken  String?   @map("claim_token") @db.Uuid
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -1167,7 +1170,7 @@ model MealLogRequest {
 // account it describes no longer exists.
 model AccountDeletionRecord {
   id                String   @id @default(uuid())
-  userId            String   @map("user_id")
+  userId            String   @unique @map("user_id")
   email             String
   name              String?
   accountCreatedAt  DateTime @map("account_created_at")

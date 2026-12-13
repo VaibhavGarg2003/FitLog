@@ -35,7 +35,10 @@ redirect URLs).
 2. **Create the read-only backup login** with `db/roles/006_backup_role.sql`
    (Supabase SQL editor, production project, as `postgres`). In the SQL
    editor, replace `:'backup_password'` with a long random password in single
-   quotes. It must end with `006 verified`.
+   quotes. It must end with `006 verified`. **Run it again after a Supabase
+   upgrade adds columns to the login tables**: the backup views list the
+   columns that existed when the script ran (and leave out generated columns,
+   which a restore cannot load).
 3. **Add two GitHub secrets** (repo → Settings → Secrets and variables → Actions):
    - `BACKUP_DATABASE_URL` =
      `postgresql://fitlog_backup.<project-ref>:<password>@<pooler-host>:5432/postgres`
@@ -78,9 +81,13 @@ dropdb fitlog_restore_test
      chat writes now answer 503 too.
    - GitHub → Actions: disable the "Chat Retention" and "Database Backup"
      workflows until the restore is done.
+   - Maintenance mode answers 503 to EVERY API call and signed-in page (reads
+     too, since some reads write), and Render refuses live-chat connections.
+     Wait 2 minutes after both redeploys so requests already in flight finish.
 2. Decrypt the newest good backup as above.
 3. Restore into the production project (or a new Supabase project) with the
-   `postgres` break-glass credential:
+   `postgres` break-glass credential. The login CSVs hold only writable
+   columns; Postgres recomputes generated ones (such as `identities.email`):
    ```
    pg_restore --no-owner --clean --if-exists --dbname="$POSTGRES_URL" public.dump
    # Logins: the CSV header names the columns, so pass them explicitly.

@@ -151,7 +151,8 @@ export async function parseMealText(
   text: string,
   mealType: "BREAKFAST" | "LUNCH" | "DINNER" | "SNACK",
   date: string,
-  requestId?: string
+  /** The browser's id for this meal, and the claim on it from beginMealRequest. */
+  request?: { requestId: string; claimToken: string }
 ): Promise<MealParseResult> {
   // 1. Call LLM
   const aiResult = await runWithFallback({
@@ -248,7 +249,13 @@ export async function parseMealText(
   }
 
   // 5. ONE transaction writes the whole meal
-  const written = await logMealFoods(userId, { date, mealType, foods: foodRows, requestId });
+  const written = await logMealFoods(userId, {
+    date,
+    mealType,
+    foods: foodRows,
+    requestId: request?.requestId,
+    claimToken: request?.claimToken,
+  });
   // A racing retry of this same request committed first: report that, not a second meal.
   if ("alreadyLogged" in written) return ALREADY_LOGGED_MEAL;
 

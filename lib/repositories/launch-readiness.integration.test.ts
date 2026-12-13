@@ -97,45 +97,62 @@ describe.skipIf(!TEST_URL)("launch readiness (integration)", () => {
       const meal = { date: DATE, mealType: "DINNER" as const, foods: [food("paneer"), food("naan")], requestId };
       await nutrition.logFoodsBatch(userId, meal);
       expect(await nutrition.logFoodsBatch(userId, meal)).toEqual(nutrition.ALREADY_LOGGED);
-      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("done");
+      expect((await nutrition.beginMealRequest(userId, requestId)).status).toBe("done");
       expect(await countFoods("paneer")).toBe(1);
     });
   });
 
-  describe("AI meals claim their request before the AI call (Codex review round 1)", () => {
-    const meal = (requestId: string) => ({
+  describe("AI meals claim their request before the AI call (Codex review rounds 1–2)", () => {
+    const meal = (requestId: string, claimToken?: string) => ({
       date: DATE,
       mealType: "SNACK" as const,
       foods: [food("chana")],
       requestId,
+      claimToken,
     });
+    const claim = async (requestId: string) => {
+      const result = await nutrition.beginMealRequest(userId, requestId);
+      if (result.status !== "claimed") throw new Error(`expected a claim, got ${result.status}`);
+      return result.token;
+    };
 
     it("a duplicate during the AI call is told to wait, then the meal logs once", async () => {
       const requestId = crypto.randomUUID();
-      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("claimed");
-      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("in-progress");
+      const token = await claim(requestId);
+      expect((await nutrition.beginMealRequest(userId, requestId)).status).toBe("in-progress");
 
-      await nutrition.logFoodsBatch(userId, meal(requestId));
-      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("done");
-      expect(await nutrition.logFoodsBatch(userId, meal(requestId))).toEqual(nutrition.ALREADY_LOGGED);
+      await nutrition.logFoodsBatch(userId, meal(requestId, token));
+      expect((await nutrition.beginMealRequest(userId, requestId)).status).toBe("done");
+      expect(await nutrition.logFoodsBatch(userId, meal(requestId, token))).toEqual(nutrition.ALREADY_LOGGED);
       expect(await countFoods("chana")).toBe(1);
     });
 
     it("a failed AI call releases the claim so a retry can run", async () => {
       const requestId = crypto.randomUUID();
-      await nutrition.beginMealRequest(userId, requestId);
-      await nutrition.releaseMealRequest(userId, requestId);
-      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("claimed");
+      const token = await claim(requestId);
+      await nutrition.releaseMealRequest(userId, requestId, token);
+      expect((await nutrition.beginMealRequest(userId, requestId)).status).toBe("claimed");
     });
 
-    it("an abandoned claim (crashed request) can be taken over after two minutes", async () => {
+    it("after a stale claim is taken over, the old holder can neither release nor complete it", async () => {
       const requestId = crypto.randomUUID();
-      await nutrition.beginMealRequest(userId, requestId);
+      const oldToken = await claim(requestId);
       await prisma.mealLogRequest.update({
         where: { userId_requestId: { userId, requestId } },
         data: { createdAt: new Date(Date.now() - 3 * 60 * 1000) },
       });
-      expect(await nutrition.beginMealRequest(userId, requestId)).toBe("claimed");
+      const newToken = await claim(requestId);
+
+      // The old holder's release must not free the new holder's claim...
+      await nutrition.releaseMealRequest(userId, requestId, oldToken);
+      expect((await nutrition.beginMealRequest(userId, requestId)).status).toBe("in-progress");
+      // ...and its late write is refused rather than logging the meal.
+      await expect(nutrition.logFoodsBatch(userId, meal(requestId, oldToken))).rejects.toThrow(
+        /still being logged/
+      );
+      // The current holder logs it exactly once.
+      await nutrition.logFoodsBatch(userId, meal(requestId, newToken));
+      expect((await nutrition.beginMealRequest(userId, requestId)).status).toBe("done");
     });
   });
 
@@ -186,6 +203,25 @@ describe.skipIf(!TEST_URL)("launch readiness (integration)", () => {
         await prisma.user.delete({ where: { id: racer } });
       }
     }, 60_000);
+  });
+
+  describe("a long queue for the budget lock is a clear 'busy', not a 500 (Codex round 2)", () => {
+    it("gives up after the lock wait and says try again", async () => {
+      const key = `fitlog:write-budget:workoutSessions:${userId}`;
+      const holder = prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+          await new Promise((resolve) => setTimeout(resolve, 4500));
+        },
+        { timeout: 15_000 }
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const { ServiceUnavailableError } = await import("@/lib/utils/errors");
+      await expect(workout.createSession(userId, { date: DATE, mode: "RECALL" })).rejects.toBeInstanceOf(
+        ServiceUnavailableError
+      );
+      await holder;
+    }, 30_000);
   });
 
   describe("password reset grants (B3)", () => {
