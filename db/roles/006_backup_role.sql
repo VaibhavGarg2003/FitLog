@@ -51,7 +51,10 @@ BEGIN
   END IF;
 END $$;
 
-SELECT set_config('fitlog.backup_password', :'backup_password', true);
+-- Answers only true/false: a SELECT of set_config() itself would print the
+-- password back in the SQL editor's results (it did, in the first prod run).
+SELECT set_config('fitlog.backup_password', :'backup_password', true) IS NOT NULL
+  AS password_received;
 
 DO $$
 BEGIN
