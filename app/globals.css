@@ -39,8 +39,11 @@
 
   /* Text (lightest → dimmest) */
   --color-text-primary: hsl(220, 20%, 95%);    /* Main text — almost white */
-  --color-text-secondary: hsl(220, 15%, 65%);  /* Descriptions, labels */
-  --color-text-muted: hsl(220, 12%, 40%);      /* Placeholders, disabled */
+  --color-text-secondary: hsl(220, 15%, 72%);  /* Descriptions, labels */
+  /* Muted was 40% lightness: 2.9:1 on cards, under the WCAG AA minimum of
+     4.5:1 for text it is used on (hints, timestamps, labels). 58% gives
+     5.5:1 on cards and 4.6:1 on the lightest surface. */
+  --color-text-muted: hsl(220, 12%, 58%);      /* Hints, placeholders, timestamps */
 
   /* Brand Colors — the personality of FitLog */
   --color-primary: hsl(142, 71%, 45%);         /* Green — success, calories, go */

@@ -29,7 +29,7 @@ export function CopyPlanButton({
     return (
       <Link
         href={`/signup?redirect=${encodeURIComponent(`/s/${slug}`)}`}
-        className="block w-full text-center py-3.5 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover transition-colors"
+        className="block w-full text-center py-3.5 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover transition-colors"
       >
         Sign up to save this plan
       </Link>
@@ -45,7 +45,7 @@ export function CopyPlanButton({
         <button
           type="button"
           onClick={() => router.push("/workout")}
-          className="w-full py-3.5 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover transition-colors"
+          className="w-full py-3.5 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover transition-colors"
         >
           Go to my workouts
         </button>
@@ -66,7 +66,7 @@ export function CopyPlanButton({
           }
         }}
         disabled={copy.isPending}
-        className="w-full py-3.5 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+        className="w-full py-3.5 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
       >
         {copy.isPending ? "Saving..." : "Copy to my account"}
       </button>

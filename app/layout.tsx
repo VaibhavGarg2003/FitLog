@@ -40,6 +40,7 @@ import {
   THEME_COLOR,
 } from "@/lib/utils/constants";
 import "./globals.css";
+import { siteUrl } from "@/lib/utils/site-url";
 
 // ─── Font Configuration ───────────────────────────────────
 // Inter → body text (clean, highly readable at small sizes)
@@ -69,6 +70,8 @@ export const metadata: Metadata = {
     // and it becomes "Dashboard | FitLog" automatically.
   },
   description: APP_DESCRIPTION,
+  // Absolute base for Open Graph and other metadata links.
+  metadataBase: new URL(siteUrl()),
   // Name Android/Chrome show for the installed app. The manifest link and the
   // icon links are added automatically from app/manifest.ts and app/icon.png.
   applicationName: PWA_NAME,

@@ -96,7 +96,7 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
             <button
               onClick={handleParse}
               disabled={text.trim().length < 3 || parser.isPending}
-              className="px-4 py-2 bg-gradient-to-r from-primary to-accent text-white text-sm font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-primary/20 transition-all duration-200"
+              className="px-4 py-2 bg-gradient-to-r from-primary to-accent text-background text-sm font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-primary/20 transition-all duration-200"
             >
               {parser.isPending ? (
                 <span className="flex items-center gap-2">

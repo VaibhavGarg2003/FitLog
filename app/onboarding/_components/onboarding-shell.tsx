@@ -235,7 +235,7 @@ export function OnboardingShell({ userId }: { userId: string }) {
                           className={cn(
                             "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
                             active
-                              ? "bg-primary text-white"
+                              ? "bg-primary text-background"
                               : done
                                 ? "bg-primary/20 text-primary"
                                 : "bg-border text-text-muted"

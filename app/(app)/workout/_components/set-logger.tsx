@@ -283,7 +283,7 @@ export function SetLogger({
               onClick={() => setIntensity(intensity === n ? null : n)}
               className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all ${
                 intensity === n
-                  ? "bg-primary text-white shadow-sm"
+                  ? "bg-primary text-background shadow-sm"
                   : "bg-background border border-border text-text-secondary hover:border-primary"
               }`}
             >
@@ -311,7 +311,7 @@ export function SetLogger({
         type="button"
         onClick={handleLog}
         disabled={isPending || !weight || !reps}
-        className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+        className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
       >
         {isPending ? "Logging..." : `Log Set ${setsLogged + 1}`}
       </button>

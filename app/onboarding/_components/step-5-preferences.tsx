@@ -154,7 +154,7 @@ export function Step5Preferences({ onSubmit, isSubmitting }: Step5Props) {
           className={cn(
             "sm:min-w-[12rem] py-3 px-6 font-semibold rounded-xl transition-all duration-200",
             canSubmit && !isSubmitting
-              ? "bg-gradient-to-r from-primary to-accent text-white hover:opacity-90"
+              ? "bg-gradient-to-r from-primary to-accent text-background hover:opacity-90"
               : "bg-border text-text-muted cursor-not-allowed"
           )}
         >

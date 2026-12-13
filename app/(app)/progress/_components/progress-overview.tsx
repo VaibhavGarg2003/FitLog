@@ -99,7 +99,7 @@ export function ProgressOverview({ targetWeight }: { targetWeight?: number | nul
               onClick={() => setRange(r.value)}
               className={cn(
                 "px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors",
-                range === r.value ? "bg-primary text-white" : "text-text-secondary hover:bg-surface-hover"
+                range === r.value ? "bg-primary text-background" : "text-text-secondary hover:bg-surface-hover"
               )}
             >
               {r.label}

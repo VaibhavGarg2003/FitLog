@@ -46,7 +46,7 @@ export function WeightLogInput() {
           type="button"
           onClick={handleLog}
           disabled={logWeight.isPending || !weight}
-          className="px-6 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+          className="px-6 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
         >
           {logWeight.isPending ? "..." : "Log"}
         </button>

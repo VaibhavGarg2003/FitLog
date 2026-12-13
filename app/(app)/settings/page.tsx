@@ -359,7 +359,7 @@ export default function SettingsPage() {
             type="button"
             onClick={handleRecalculate}
             disabled={saving}
-            className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+            className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
           >
             {saving ? "Recalculating..." : "Recalculate Targets"}
           </button>

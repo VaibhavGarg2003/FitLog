@@ -323,7 +323,7 @@ export function AIWorkoutInput({
           type="button"
           onClick={handleParse}
           disabled={text.trim().length < 3 || parse.isPending}
-          className="px-4 py-2 bg-primary text-white text-sm font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary-hover transition-colors shrink-0"
+          className="px-4 py-2 bg-primary text-background text-sm font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary-hover transition-colors shrink-0"
         >
           {parse.isPending ? "Reading..." : "Read my workout"}
         </button>

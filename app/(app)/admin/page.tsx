@@ -20,7 +20,7 @@ import { listBetaInvites } from "@/lib/repositories/beta-invite.repository";
 import { ReportReviewForm } from "./_components/report-review-form";
 import { InviteManager } from "./_components/invite-manager";
 
-export const metadata: Metadata = { title: "Admin — FitLog", robots: { index: false } };
+export const metadata: Metadata = { title: "Admin", robots: { index: false } };
 
 const REASON_LABEL = {
   SPAM: "Spam",

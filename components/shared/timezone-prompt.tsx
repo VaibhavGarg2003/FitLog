@@ -144,7 +144,7 @@ export function TimezonePrompt({ userId }: { userId: string }) {
             type="button"
             onClick={switchZone}
             disabled={busy}
-            className="flex-1 py-2.5 px-3 rounded-xl text-sm font-semibold bg-primary text-white hover:bg-primary-hover disabled:opacity-50"
+            className="flex-1 py-2.5 px-3 rounded-xl text-sm font-semibold bg-primary text-background hover:bg-primary-hover disabled:opacity-50"
           >
             {busy ? "Switching…" : `Use ${deviceLabel.split(" · ")[0]} time`}
           </button>

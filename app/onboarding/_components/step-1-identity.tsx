@@ -192,7 +192,7 @@ export function Step1Identity() {
       <button
         type="button"
         onClick={handleNext}
-        className="w-full sm:w-auto sm:min-w-[12rem] sm:ml-auto sm:flex py-3 px-8 bg-primary text-white font-semibold rounded-xl hover:bg-primary/90 transition-colors"
+        className="w-full sm:w-auto sm:min-w-[12rem] sm:ml-auto sm:flex py-3 px-8 bg-primary text-background font-semibold rounded-xl hover:bg-primary/90 transition-colors"
       >
         Continue
       </button>

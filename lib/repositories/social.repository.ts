@@ -13,7 +13,6 @@
  * lib/social/buddy-rules.ts; this file only reads and writes rows.
  */
 
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/supabase/prisma";
 import { lockActor, lockActorAndPair, type Tx } from "@/lib/repositories/social-locks";
 import type { BuddyRow, BuddyWrite } from "@/lib/social/buddy-rules";

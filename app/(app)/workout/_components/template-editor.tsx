@@ -177,7 +177,7 @@ export function TemplateEditor({ template, onClose }: TemplateEditorProps) {
             type="button"
             onClick={handleSave}
             disabled={updateTemplate.isPending}
-            className="flex-1 py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+            className="flex-1 py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
           >
             {updateTemplate.isPending ? "Saving..." : "Save changes"}
           </button>

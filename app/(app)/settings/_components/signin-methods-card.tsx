@@ -206,7 +206,7 @@ export function SigninMethodsCard() {
             type="button"
             onClick={savePassword}
             disabled={pwBusy || (hasPassword && isTurnstileEnabled && !captchaToken)}
-            className="w-full py-2 rounded-lg text-sm font-semibold bg-primary text-white hover:bg-primary-hover transition-colors disabled:opacity-50"
+            className="w-full py-2 rounded-lg text-sm font-semibold bg-primary text-background hover:bg-primary-hover transition-colors disabled:opacity-50"
           >
             {pwBusy ? "Saving..." : hasPassword ? "Update password" : "Save password"}
           </button>

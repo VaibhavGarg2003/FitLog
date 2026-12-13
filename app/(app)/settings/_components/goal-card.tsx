@@ -208,7 +208,7 @@ export function GoalCard() {
               onClick={save}
               disabled={busy}
               className={cn(
-                "flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold bg-primary text-white hover:bg-primary-hover transition-colors",
+                "flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold bg-primary text-background hover:bg-primary-hover transition-colors",
                 busy && "opacity-50 cursor-not-allowed"
               )}
             >

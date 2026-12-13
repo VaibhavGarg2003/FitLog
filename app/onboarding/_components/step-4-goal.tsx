@@ -776,7 +776,7 @@ export function Step4Goal() {
           className={cn(
             "sm:min-w-[12rem] py-3 px-6 font-semibold rounded-xl transition-colors",
             canContinue
-              ? "bg-primary text-white hover:bg-primary-hover"
+              ? "bg-primary text-background hover:bg-primary-hover"
               : "bg-border text-text-muted cursor-not-allowed"
           )}
         >

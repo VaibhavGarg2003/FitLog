@@ -330,7 +330,7 @@ export function FoodSearchModal({
                         onClick={() => setScoopGrams(String(g))}
                         className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                           scoopGramsNum === g
-                            ? "bg-primary text-white border-primary"
+                            ? "bg-primary text-background border-primary"
                             : "bg-surface border-border text-text-secondary hover:border-primary"
                         }`}
                       >
@@ -400,7 +400,7 @@ export function FoodSearchModal({
                 type="button"
                 onClick={handleLog}
                 disabled={logFood.isPending || quantityNum <= 0}
-                className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+                className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
               >
                 {logFood.isPending ? "Logging..." : "Log Food"}
               </button>
@@ -467,7 +467,7 @@ export function FoodSearchModal({
                   <button
                     type="button"
                     onClick={handleParseWithAI}
-                    className="mx-auto px-5 py-3 bg-gradient-to-r from-primary to-accent text-white text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-primary/20 transition-all"
+                    className="mx-auto px-5 py-3 bg-gradient-to-r from-primary to-accent text-background text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-primary/20 transition-all"
                   >
                     ✨ Estimate &ldquo;{query}&rdquo; with AI
                   </button>

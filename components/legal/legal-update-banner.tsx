@@ -96,7 +96,7 @@ export function LegalUpdateBanner({
           type="button"
           onClick={handleAgree}
           disabled={busy}
-          className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary/90 transition-colors disabled:opacity-60"
+          className="shrink-0 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-background hover:bg-primary/90 transition-colors disabled:opacity-60"
         >
           {busy ? "Saving..." : "I agree"}
         </button>
