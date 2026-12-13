@@ -7,7 +7,8 @@
  * withSentryConfig wraps the standard config and:
  * 1. Uploads source maps to Sentry during `next build`
  *    (so Sentry can show readable stack traces, not minified code)
- * 2. Injects Sentry initialization code into the built app
+ * 2. Wraps the build for Sentry. Initialisation itself lives in
+ *    instrumentation.ts (server/edge) and instrumentation-client.ts (browser).
  */
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
@@ -105,6 +106,7 @@ export default withSentryConfig(nextConfig, {
   // Upload source maps so Sentry shows readable stack traces
   widenClientFileUpload: true,
 
-  // Disable Sentry telemetry (Sentry tracking itself — we don't need this)
-  disableLogger: true,
+  // Leave Sentry's own debug logging out of the bundle (replaces the
+  // deprecated `disableLogger`).
+  webpack: { treeshake: { removeDebugLogging: true } },
 });

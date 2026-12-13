@@ -13,7 +13,11 @@
  * itself may support them; this client doesn't use that).
  */
 
-const OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free";
+import { providerErrorMessage } from "./provider-error";
+
+// Overridable without a code change: free models get retired or rate-limited
+// upstream, and swapping one should be an env edit, not a deploy of new code.
+const OPENROUTER_MODEL = process.env.OPENROUTER_MODEL?.trim() || "google/gemma-4-26b-a4b-it:free";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/chat/completions";
 // Part of the 8s parsing-chain budget (Gemini 4s + Groq 2s + OpenRouter 2s) —
 // see gemini.ts for the derivation.
@@ -73,6 +77,13 @@ export async function callOpenRouter(
     ],
     temperature: 0.2,
     max_tokens: 2048,
+    // Route only to providers that neither store nor train on prompts (the
+    // text is someone's meals or workouts). If no free endpoint qualifies,
+    // OpenRouter refuses and the chain falls through to manual logging —
+    // privacy first. OPENROUTER_DATA_COLLECTION=allow relaxes it.
+    provider: {
+      data_collection: process.env.OPENROUTER_DATA_COLLECTION === "allow" ? "allow" : "deny",
+    },
     // OpenRouter does not always support response_format for all models,
     // so we instruct JSON output in the system prompt instead.
   };
@@ -96,8 +107,8 @@ export async function callOpenRouter(
     });
 
     if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`OpenRouter API error (${response.status}): ${errorBody}`);
+      // Status + error code only: the body can echo what the user typed.
+      throw new Error(providerErrorMessage("OpenRouter", response.status, await response.text()));
     }
 
     const data = await response.json();

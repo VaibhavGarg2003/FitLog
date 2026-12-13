@@ -16,7 +16,11 @@
  * dependency. Since we only need text-in → JSON-out, raw fetch is simpler.
  */
 
-const GEMINI_MODEL = "gemini-3.1-flash-lite";
+import { providerErrorMessage } from "./provider-error";
+
+// Overridable without a code change: free models get retired or rate-limited
+// upstream, and swapping one should be an env edit, not a deploy of new code.
+const GEMINI_MODEL = process.env.GEMINI_MODEL?.trim() || "gemini-3.1-flash-lite";
 const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 // TIMEOUT BUDGET (top-down, Rule 9): parsing routes keep the WHOLE AI chain
 // to 8s → Gemini 4s + Groq 2s + OpenRouter 2s, leaving headroom for DB writes
@@ -116,8 +120,8 @@ export async function callGemini(request: GeminiRequest): Promise<GeminiResponse
     });
 
     if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`Gemini API error (${response.status}): ${errorBody}`);
+      // Status + error code only: the body can echo what the user typed.
+      throw new Error(providerErrorMessage("Gemini", response.status, await response.text()));
     }
 
     const data = await response.json();

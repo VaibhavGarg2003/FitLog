@@ -1,15 +1,11 @@
 /**
- * Sentry Edge Config — Edge Runtime Error Tracking
- * ═════════════════════════════════════════════════
- *
- * Edge runtime is used by Next.js middleware.
- * It's a lighter runtime (not full Node.js) that runs at CDN edge nodes.
- * Our auth middleware runs here.
+ * Sentry — Edge runtime (the proxy). Loaded by instrumentation.ts.
+ * What a report may contain is limited by lib/observability/sentry-scrub.ts.
  */
 import * as Sentry from "@sentry/nextjs";
+import { sharedSentryOptions } from "@/lib/observability/sentry-scrub";
 
 Sentry.init({
   dsn: process.env.SENTRY_DSN,
-  tracesSampleRate: 0.1,
-  enabled: process.env.NODE_ENV === "production",
+  ...sharedSentryOptions,
 });

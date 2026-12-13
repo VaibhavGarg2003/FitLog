@@ -21,7 +21,11 @@
  * If the user uploads a photo, this provider is skipped.
  */
 
-const GROQ_MODEL = "openai/gpt-oss-120b";
+import { providerErrorMessage } from "./provider-error";
+
+// Overridable without a code change: free models get retired or rate-limited
+// upstream, and swapping one should be an env edit, not a deploy of new code.
+const GROQ_MODEL = process.env.GROQ_MODEL?.trim() || "openai/gpt-oss-120b";
 const GROQ_BASE_URL = "https://api.groq.com/openai/v1/chat/completions";
 // Part of the 8s parsing-chain budget (Gemini 4s + Groq 2s + OpenRouter 2s) —
 // see gemini.ts for the derivation.
@@ -79,8 +83,8 @@ export async function callGroq(request: GroqRequest): Promise<GroqResponse> {
     });
 
     if (!response.ok) {
-      const errorBody = await response.text();
-      throw new Error(`Groq API error (${response.status}): ${errorBody}`);
+      // Status + error code only: the body can echo what the user typed.
+      throw new Error(providerErrorMessage("Groq", response.status, await response.text()));
     }
 
     const data = await response.json();
