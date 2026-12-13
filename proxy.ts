@@ -31,6 +31,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import { apiNeedsMembership, isMember } from "@/lib/auth/member";
+import { MAINTENANCE_HTML } from "@/lib/maintenance-page";
 import {
   ACCOUNT_CHANGED_HEADER,
   isExpectedUserMismatch,
@@ -42,10 +43,10 @@ import {
   isReturnPath,
 } from "@/lib/utils/pending-invite";
 
-const MAINTENANCE_OPEN_PAGES = ["/", "/privacy", "/terms", "/maintenance"];
+const MAINTENANCE_OPEN_PAGES = ["/", "/privacy", "/terms"];
 
 /** The maintenance answer for this request, or null when it may go ahead. */
-function maintenanceResponse(request: NextRequest, pathname: string): NextResponse | null {
+function maintenanceResponse(pathname: string): NextResponse | null {
   if (process.env.MAINTENANCE_MODE !== "true") return null;
   if (pathname === "/api/health" || MAINTENANCE_OPEN_PAGES.includes(pathname)) return null;
   if (pathname.startsWith("/api/")) {
@@ -54,10 +55,14 @@ function maintenanceResponse(request: NextRequest, pathname: string): NextRespon
       { status: 503, headers: { "Retry-After": "600" } }
     );
   }
-  const url = request.nextUrl.clone();
-  url.pathname = "/maintenance";
-  url.search = "";
-  return NextResponse.rewrite(url, { status: 503 });
+  return new NextResponse(MAINTENANCE_HTML, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Retry-After": "600",
+      "Cache-Control": "no-store",
+    },
+  });
 }
 
 // Routes that require authentication
@@ -125,7 +130,7 @@ export async function proxy(request: NextRequest) {
   // purpose: some reads write (opening a reset link creates a grant, starting
   // a page can reap sessions). Only the public pages and the health check
   // stay up. (docs/BACKUP_AND_RESTORE.md)
-  const maintenance = maintenanceResponse(request, pathname);
+  const maintenance = maintenanceResponse(pathname);
   if (maintenance) return maintenance;
 
   // Step 3a: A tab may only act as the account it was opened for

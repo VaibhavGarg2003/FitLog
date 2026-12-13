@@ -18,8 +18,6 @@ import {
   deleteUserAccount,
   findRegistrationDetails,
   isAccountDeletionProvisioned,
-  recordAccountDeletion,
-  withdrawAccountDeletionRecord,
 } from "@/lib/repositories/account.repository";
 import { deleteAccountSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
@@ -67,26 +65,20 @@ export async function DELETE(request: NextRequest) {
 
     const supabase = await createClient();
 
-    // ORDER MATTERS (Codex review, launch round 2):
-    // 1. Write the legally required registration record FIRST (kept 180 days,
-    //    Privacy §6). If that fails, nothing has been deleted yet.
-    // 2. Delete the account. If THAT fails, withdraw the record again, so a
-    //    living account never carries a deletion record.
-    // A retry repeats both steps safely: the record is keyed by user id.
-    const registration = await registrationDetails(userId, supabase);
-    if (registration) await recordAccountDeletion(userId, registration);
-    try {
-      await deleteUserAccount(userId);
-    } catch (error) {
-      await withdrawAccountDeletionRecord(userId).catch(() => {});
-      throw error;
-    }
+    // The address, for tidying the invite list afterwards (best effort).
+    const email = await accountEmail(userId, supabase);
+
+    // One database transaction (private.delete_user_account, db/roles/007):
+    // writes the legally required registration record (kept 180 days,
+    // Privacy §6) AND deletes the account. They commit together or not at
+    // all, so no failure or retry can leave a deleted account unrecorded.
+    await deleteUserAccount(userId);
 
     // The account is gone. What follows is tidying: it must not turn a
     // successful deletion into an error the browser would show.
-    if (registration) {
+    if (email) {
       // The invite list holds the address too; a deleted account's must go.
-      await removeBetaInvite(registration.email).catch((error) =>
+      await removeBetaInvite(email).catch((error) =>
         console.error("[account] invite cleanup failed:", error)
       );
     }
@@ -99,25 +91,13 @@ export async function DELETE(request: NextRequest) {
   }
 }
 
-/**
- * The details to keep after deletion: from the FitLog users row, or — for
- * someone who signed up but never finished onboarding — from their login.
- */
-async function registrationDetails(
+/** The account's email: from the FitLog profile, or from the login. Null if unknown. */
+async function accountEmail(
   userId: string,
   supabase: Awaited<ReturnType<typeof createClient>>
-): Promise<{ email: string; name: string | null; createdAt: Date } | null> {
+): Promise<string | null> {
   const fromProfile = await findRegistrationDetails(userId);
-  if (fromProfile) return fromProfile;
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user?.email) return null;
-  const metadata = user.user_metadata as { full_name?: string; name?: string } | undefined;
-  return {
-    email: user.email,
-    name: metadata?.full_name ?? metadata?.name ?? null,
-    createdAt: new Date(user.created_at),
-  };
+  if (fromProfile) return fromProfile.email;
+  const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+  return data.user?.email ?? null;
 }

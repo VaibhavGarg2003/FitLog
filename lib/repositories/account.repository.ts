@@ -155,39 +155,16 @@ export async function deleteUserAccount(userId: string): Promise<boolean> {
   }
 }
 
-/** Registration details, read BEFORE deletion (the row is about to go). */
+/**
+ * Registration details, read BEFORE deletion (the row is about to go). The
+ * legally required copy is written by the deletion function itself
+ * (db/roles/007); this is only for tidying related rows.
+ */
 export async function findRegistrationDetails(userId: string) {
   return prisma.user.findUnique({
     where: { id: userId },
     select: { email: true, name: true, createdAt: true },
   });
-}
-
-/**
- * Keep the registration details of a deleted account for the legally
- * required period (lib/legal/config.ts, ACCOUNT_RECORD_RETENTION_DAYS).
- */
-export async function recordAccountDeletion(
-  userId: string,
-  details: { email: string; name: string | null; createdAt: Date }
-): Promise<void> {
-  const record = {
-    email: details.email,
-    name: details.name,
-    accountCreatedAt: details.createdAt,
-    deletedAt: new Date(),
-  };
-  // Keyed by user id, so a retried deletion keeps one record.
-  await prisma.accountDeletionRecord.upsert({
-    where: { userId },
-    create: { userId, ...record },
-    update: record,
-  });
-}
-
-/** The deletion did not happen after all: the record must not stay. */
-export async function withdrawAccountDeletionRecord(userId: string): Promise<void> {
-  await prisma.accountDeletionRecord.deleteMany({ where: { userId } });
 }
 
 /** Retention: registration records older than the legal period. */

@@ -76,9 +76,10 @@ dropdb fitlog_restore_test
 1. **Stop every writer first.** Restoring while people (or jobs) keep writing
    loses data.
    - Vercel → Settings → Environment Variables: `MAINTENANCE_MODE=true`, redeploy.
-     Every API write now answers 503; reading, signing in and out still work.
-   - Render → Environment: `MAINTENANCE_MODE=true`, redeploy. Share-link and
-     chat writes now answer 503 too.
+     Every API call and every signed-in page now answers 503 with a
+     maintenance page; only the home, privacy and terms pages stay up.
+   - Render → Environment: `MAINTENANCE_MODE=true`, redeploy. Every request
+     except the health checks answers 503, and live chat refuses connections.
    - GitHub → Actions: disable the "Chat Retention" and "Database Backup"
      workflows until the restore is done.
    - Maintenance mode answers 503 to EVERY API call and signed-in page (reads
@@ -99,5 +100,6 @@ dropdb fitlog_restore_test
    providers, SMTP, email templates and redirect URLs again.
 4. Re-run the role scripts in `db/roles/` (README there) so `fitlog_app`,
    `fitlog_migrate`, `fitlog_django` and `fitlog_backup` get their grants back.
-5. Check the app with `MAINTENANCE_MODE` still on (reads), then remove it on
-   Vercel and Render, redeploy, and re-enable the two workflows.
+5. Check the data directly in the database (counts of users, workouts,
+   meals), then remove `MAINTENANCE_MODE` on Vercel and Render, redeploy,
+   check the app, and re-enable the two workflows.

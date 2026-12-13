@@ -1,7 +1,9 @@
 /**
- * DELETE /api/account — the legally required registration record is written
- * BEFORE the account is destroyed, and withdrawn if the deletion fails
- * (Codex review, launch round 2).
+ * DELETE /api/account — the account and its legally required registration
+ * record are handled in ONE database transaction by
+ * private.delete_user_account (db/roles/007), so the route must never write,
+ * withdraw or depend on that record itself (Codex review, launch round 3).
+ * Tidying after the deletion must not turn success into an error.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -13,8 +15,6 @@ const repo = vi.hoisted(() => ({
   deleteUserAccount: vi.fn(),
   findRegistrationDetails: vi.fn(),
   isAccountDeletionProvisioned: vi.fn(),
-  recordAccountDeletion: vi.fn(),
-  withdrawAccountDeletionRecord: vi.fn(),
 }));
 const removeBetaInvite = vi.hoisted(() => vi.fn());
 
@@ -33,40 +33,27 @@ const req = () =>
     body: JSON.stringify({ confirm: "DELETE" }),
   });
 
-const REG = { email: "a@b.co", name: "A", createdAt: new Date("2026-01-01") };
-const calls: string[] = [];
-
 beforeEach(() => {
   vi.clearAllMocks();
-  calls.length = 0;
   getAuthUserId.mockResolvedValue("u1");
   signOut.mockResolvedValue({ error: null });
-  repo.findRegistrationDetails.mockResolvedValue(REG);
-  repo.recordAccountDeletion.mockImplementation(async () => void calls.push("record"));
-  repo.deleteUserAccount.mockImplementation(async () => void calls.push("delete"));
-  repo.withdrawAccountDeletionRecord.mockImplementation(async () => void calls.push("withdraw"));
+  repo.findRegistrationDetails.mockResolvedValue({ email: "a@b.co", name: "A", createdAt: new Date() });
+  repo.deleteUserAccount.mockResolvedValue(true);
   removeBetaInvite.mockResolvedValue(true);
 });
 
 describe("DELETE /api/account", () => {
-  it("records registration details first, then deletes", async () => {
+  it("deletes through the single-transaction database function, then tidies the invite", async () => {
     const res = await DELETE(req());
     expect(res.status).toBe(200);
-    expect(calls).toEqual(["record", "delete"]);
-    expect(repo.recordAccountDeletion).toHaveBeenCalledWith("u1", REG);
+    expect(repo.deleteUserAccount).toHaveBeenCalledWith("u1");
     expect(removeBetaInvite).toHaveBeenCalledWith("a@b.co");
   });
 
-  it("deletes nothing if the record cannot be written", async () => {
-    repo.recordAccountDeletion.mockRejectedValue(new Error("db down"));
-    expect((await DELETE(req())).status).toBe(500);
-    expect(repo.deleteUserAccount).not.toHaveBeenCalled();
-  });
-
-  it("withdraws the record if the deletion fails", async () => {
+  it("a failed deletion is an error and nothing is tidied", async () => {
     repo.deleteUserAccount.mockRejectedValue(new Error("delete failed"));
     expect((await DELETE(req())).status).toBe(500);
-    expect(calls).toEqual(["record", "withdraw"]);
+    expect(removeBetaInvite).not.toHaveBeenCalled();
   });
 
   it("a failed tidy-up after deletion still reports success", async () => {
@@ -74,16 +61,14 @@ describe("DELETE /api/account", () => {
     expect((await DELETE(req())).status).toBe(200);
   });
 
-  it("an account that never onboarded is recorded from its login details", async () => {
+  it("never-onboarded accounts: the email comes from the login; a lookup error does not block deletion", async () => {
     repo.findRegistrationDetails.mockResolvedValue(null);
-    getUser.mockResolvedValue({
-      data: { user: { email: "new@b.co", created_at: "2026-12-01T00:00:00Z", user_metadata: {} } },
-    });
+    getUser.mockResolvedValue({ data: { user: { email: "new@b.co" } } });
     await DELETE(req());
-    expect(repo.recordAccountDeletion).toHaveBeenCalledWith("u1", {
-      email: "new@b.co",
-      name: null,
-      createdAt: new Date("2026-12-01T00:00:00Z"),
-    });
+    expect(removeBetaInvite).toHaveBeenCalledWith("new@b.co");
+
+    getUser.mockRejectedValue(new Error("auth down"));
+    expect((await DELETE(req())).status).toBe(200);
+    expect(repo.deleteUserAccount).toHaveBeenCalledTimes(2);
   });
 });

@@ -95,7 +95,8 @@ describe("proxy: maintenance mode", () => {
       expect(read.status).toBe(503);
       const resetLink = await proxy(new NextRequest("https://fitlog.test/auth/reset?token_hash=x&type=recovery"));
       expect(resetLink.status).toBe(503);
-      expect(resetLink.headers.get("x-middleware-rewrite")).toContain("/maintenance");
+      expect(resetLink.headers.get("retry-after")).toBe("600");
+      expect(await resetLink.text()).toContain("under maintenance");
       const health = await proxy(new NextRequest("https://fitlog.test/api/health"));
       expect(health.status).toBe(200);
       const home = await proxy(new NextRequest("https://fitlog.test/"));
