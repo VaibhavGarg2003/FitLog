@@ -84,11 +84,12 @@ export async function PUT(request: NextRequest) {
     }
 
     const { timezone, ...updates } = parsed.data;
-    const updated = await recalculateProfile(userId, updates, {
+    const { profile, safety } = await recalculateProfile(userId, updates, {
       deviceTimeZone: timezone,
     });
 
-    return NextResponse.json(updated);
+    // The profile, as before, plus whether safety changed the plan.
+    return NextResponse.json({ ...profile, targetSafety: safety });
   } catch (error) {
     return handleRouteError(error, "PUT /api/profile");
   }

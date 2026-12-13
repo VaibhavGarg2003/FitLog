@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { useProfile } from "@/lib/hooks/use-profile";
 import { useQueryClient } from "@tanstack/react-query";
 import { GoalCard } from "./_components/goal-card";
+import { HealthNotice } from "@/components/shared/health-notice";
 import { TimezoneCard } from "./_components/timezone-card";
 import { CoachCheckinsCard } from "./_components/coach-checkins-card";
 import { SigninMethodsCard } from "./_components/signin-methods-card";
@@ -84,7 +85,11 @@ export default function SettingsPage() {
 
   const [weight, setWeight] = useState("");
   const [activity, setActivity] = useState("");
-  const [goal, setGoal] = useState("");
+  // null = follow the saved profile. The Weight Goal card can change the
+  // profile's goal too, so a copy captured at load would go stale and the next
+  // Recalculate would send the old goal back, silently undoing that change.
+  const [goalChoice, setGoalChoice] = useState<string | null>(null);
+  const goal = goalChoice ?? profile?.goal ?? "MAINTAIN";
   const [dietary, setDietary] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -93,7 +98,6 @@ export default function SettingsPage() {
   if (profile && !weight && !activity) {
     setWeight(profile.weightKg?.toString() ?? "");
     setActivity(profile.activityLevel ?? "MODERATE");
-    setGoal(profile.goal ?? "MAINTAIN");
     setDietary(profile.dietaryType ?? "NON_VEG");
   }
 
@@ -108,7 +112,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           weightKg: parseFloat(weight) || undefined,
           activityLevel: activity || undefined,
-          goal: goal || undefined,
+          goal: goalChoice ?? undefined, // only a goal the user picked here
           dietaryType: dietary || undefined,
           // Dates the target-history row on the user's calendar if the
           // background timezone sync has not landed yet.
@@ -117,10 +121,17 @@ export default function SettingsPage() {
       });
 
       if (!res.ok) throw new Error("Failed to update");
+      const saved: { targetSafety?: { adjusted: boolean; message?: string } } =
+        await res.json();
 
       // Invalidate profile cache so dashboard picks up new targets
-      queryClient.invalidateQueries({ queryKey: ["profile"] });
-      setMessage("✅ Targets recalculated and saved!");
+      await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      setGoalChoice(null); // the saved profile now holds the choice
+      setMessage(
+        saved.targetSafety?.adjusted
+          ? `⚠️ Saved with a safer pace. ${saved.targetSafety.message ?? ""} Your calorie target follows that safe pace.`
+          : "✅ Targets recalculated and saved!"
+      );
     } catch {
       setMessage("❌ Failed to update. Please try again.");
     } finally {
@@ -186,6 +197,7 @@ export default function SettingsPage() {
                 </p>
               </div>
             </div>
+            <HealthNotice />
           </div>
 
           {/* Install as an app — renders only when the browser allows it */}
@@ -302,7 +314,7 @@ export default function SettingsPage() {
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setGoal(opt.value)}
+                    onClick={() => setGoalChoice(opt.value)}
                     className={cn(
                       "p-3 rounded-lg text-sm font-medium transition-colors",
                       goal === opt.value
@@ -352,7 +364,7 @@ export default function SettingsPage() {
           </button>
 
           {message && (
-            <p className="text-sm text-center">{message}</p>
+            <p role="status" className="text-sm text-center">{message}</p>
           )}
         </div>
       </div>

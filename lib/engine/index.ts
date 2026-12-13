@@ -21,7 +21,10 @@ export {
   calculateMinSafeCalories,
   FAT_GRAMS_PER_KG_FLOOR,
   MAX_DEFICIT_FRACTION_OF_TDEE,
+  MAX_SAFE_GAIN_KG_PER_WEEK,
 } from "./tdee";
+
+export { goalForWeightTarget } from "./goal-for-target";
 
 export { calculateCardioBurn, type CalorieBurnRange } from "./cardio";
 

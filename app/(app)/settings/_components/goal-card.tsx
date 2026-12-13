@@ -15,7 +15,7 @@
  * lands here to set one whenever they like.
  */
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useProfile } from "@/lib/hooks/use-profile";
 import { cn } from "@/lib/utils/cn";
@@ -37,6 +37,11 @@ export function GoalCard() {
   const [months, setMonths] = useState("4");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Set when safety changed the plan: the deadline asked for an unsafe pace,
+  // so the calories follow the fastest safe pace and this says why.
+  const [safetyNote, setSafetyNote] = useState("");
+  const targetId = useId();
+  const monthsId = useId();
 
   function startEdit() {
     setTarget(goal?.targetValue?.toString() ?? "");
@@ -53,19 +58,13 @@ export function GoalCard() {
     }
     setBusy(true);
     setError("");
+    setSafetyNote("");
     try {
-      // Infer goal direction from current vs target weight.
-      const type =
-        currentWeight == null || targetNum === currentWeight
-          ? "MAINTAIN"
-          : targetNum < currentWeight
-            ? "LOSE_FAT"
-            : "GAIN_MUSCLE";
+      // The server works out whether this is a loss, gain or hold goal.
       const res = await fetch("/api/goals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          type,
           startValue: currentWeight ?? targetNum,
           targetValue: targetNum,
           timelineMonths: parseInt(months) || 4,
@@ -75,6 +74,11 @@ export function GoalCard() {
         }),
       });
       if (!res.ok) throw new Error();
+      const saved: { targetSafety?: { adjusted: boolean; message?: string } } =
+        await res.json();
+      if (saved.targetSafety?.adjusted) {
+        setSafetyNote(saved.targetSafety.message ?? "");
+      }
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
       setEditing(false);
     } catch {
@@ -93,6 +97,7 @@ export function GoalCard() {
         body: JSON.stringify({ timezone: deviceTimeZone() }),
       });
       if (!res.ok) throw new Error();
+      setSafetyNote("");
       await queryClient.invalidateQueries({ queryKey: ["profile"] });
       setEditing(false);
     } catch {
@@ -107,6 +112,16 @@ export function GoalCard() {
       <h2 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">
         Weight Goal
       </h2>
+
+      {!editing && safetyNote && (
+        <p
+          role="status"
+          className="text-sm rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-text-primary"
+        >
+          <span className="font-semibold">We set a safer pace. </span>
+          {safetyNote} Your calorie target follows that safe pace.
+        </p>
+      )}
 
       {!editing && goal && (
         <div className="space-y-1">
@@ -156,11 +171,12 @@ export function GoalCard() {
       {editing && (
         <div className="space-y-3">
           <div>
-            <label className="block text-xs text-text-muted mb-1">
+            <label htmlFor={targetId} className="block text-xs text-text-muted mb-1">
               Target weight (kg){" "}
               {currentWeight != null && `· now ${currentWeight} kg`}
             </label>
             <input
+              id={targetId}
               type="number"
               inputMode="decimal"
               value={target}
@@ -170,10 +186,11 @@ export function GoalCard() {
             />
           </div>
           <div>
-            <label className="block text-xs text-text-muted mb-1">
+            <label htmlFor={monthsId} className="block text-xs text-text-muted mb-1">
               Timeline (months)
             </label>
             <input
+              id={monthsId}
               type="number"
               inputMode="numeric"
               value={months}

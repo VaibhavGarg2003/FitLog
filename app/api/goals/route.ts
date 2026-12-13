@@ -28,7 +28,9 @@ import { timezoneSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
 
 const setGoalSchema = z.object({
-  type: z.enum(["LOSE_FAT", "GAIN_MUSCLE", "MAINTAIN", "RECOMP"]),
+  // Older clients still send a goal type. It is accepted but ignored: the
+  // server derives the type from the weights (see goalForWeightTarget).
+  type: z.enum(["LOSE_FAT", "GAIN_MUSCLE", "MAINTAIN", "RECOMP"]).optional(),
   startValue: z.number().min(30).max(300),
   targetValue: z.number().min(30).max(300),
   timelineMonths: z.number().min(1).max(24).default(4),
@@ -61,12 +63,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { timezone, ...goal } = parsed.data;
-    const result = await setWeightGoal(userId, goal, { deviceTimeZone: timezone });
+    const { startValue, targetValue, timelineMonths, timezone } = parsed.data;
+    const result = await setWeightGoal(
+      userId,
+      { startValue, targetValue, timelineMonths },
+      { deviceTimeZone: timezone }
+    );
 
-    // Same shape as before (the goal row); the client refetches the profile
-    // for the recalculated targets.
-    return NextResponse.json(result.goal, { status: 201 });
+    // The goal row, as before, plus whether safety changed the plan. The
+    // client refetches the profile for the recalculated targets.
+    return NextResponse.json(
+      { ...result.goal, targetSafety: result.safety },
+      { status: 201 }
+    );
   } catch (error) {
     return handleRouteError(error, "POST /api/goals");
   }

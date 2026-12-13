@@ -27,8 +27,8 @@
  * in UTC: at 00:30 in India it is still yesterday there.
  */
 
-import type { FitnessGoal, Goal, Profile } from "@prisma/client";
-import { calculateFullProfile } from "@/lib/engine";
+import type { Goal, Profile } from "@prisma/client";
+import { calculateFullProfile, goalForWeightTarget } from "@/lib/engine";
 import {
   createUserWithProfile,
   getProfileByUserId,
@@ -307,6 +307,7 @@ function buildRecalculation(
   });
 
   return {
+    plan: calculated.plan,
     data: {
       ...updates,
       ...(establishZone ? { timezone: establishZone } : {}),
@@ -353,11 +354,21 @@ export async function recalculateProfile(
   updates: ProfileUpdates,
   options: { deviceTimeZone?: string } = {}
 ) {
-  const result = await updateProfileWithTargets(userId, (current, activeGoal) =>
-    buildRecalculation(current, activeGoal, updates, options.deviceTimeZone)
-  );
+  let plan: ReturnType<typeof buildRecalculation>["plan"];
+  const result = await updateProfileWithTargets(userId, (current, activeGoal) => {
+    const recalculation = buildRecalculation(
+      current,
+      activeGoal,
+      updates,
+      options.deviceTimeZone
+    );
+    plan = recalculation.plan;
+    return recalculation;
+  });
   if (!result) throw new NotFoundError("Profile not found");
-  return result.profile;
+  // A goal deadline gets closer every day, so a pace that was safe when set
+  // can stop being safe; the engine then holds the safe pace and says why.
+  return { profile: result.profile, safety: safetyOf(plan) };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -370,32 +381,63 @@ export async function recalculateProfile(
 // the user happened to press "Recalculate" in Settings — and target history
 // recorded nothing at all.
 
+/** What Settings tells the user after a save, when safety changed the plan. */
+export type TargetSafety =
+  | { adjusted: false }
+  | { adjusted: true; message: string };
+
+function safetyOf(plan: ReturnType<typeof buildRecalculation>["plan"]): TargetSafety {
+  if (!plan || plan.isSafe) return { adjusted: false };
+  return {
+    adjusted: true,
+    message:
+      plan.warningMessage ??
+      "That pace isn't safe, so your calories were set to the safest pace instead.",
+  };
+}
+
 /**
  * Set (create or replace) the user's active weight goal, then recalculate.
  * Start and deadline are the user's calendar days; the deadline is
  * `timelineMonths` × 30 days out, the same approximation onboarding uses.
+ *
+ * The goal TYPE is derived here, not taken from the browser, and written to
+ * BOTH the goal row and the profile in the same transaction. Before this, a
+ * "maintain" profile could save a loss goal while its calories stayed at
+ * maintenance, because the engine plans from the profile's goal.
  */
 export async function setWeightGoal(
   userId: string,
   input: {
-    type: FitnessGoal;
     startValue: number;
     targetValue: number;
     timelineMonths: number;
   },
   options: { deviceTimeZone?: string } = {}
 ) {
+  // Set inside the transaction by the recalculation below; read after it.
+  let plan: ReturnType<typeof buildRecalculation>["plan"];
+
   const result = await updateProfileWithTargets(
     userId,
     // Deliberately does NOT write startValue into profile.weightKg: the
     // Settings form holds its own copy of the profile weight and would send
     // the old value back on the next Recalculate, silently reverting it.
-    (current, activeGoal) =>
-      buildRecalculation(current, activeGoal, {}, options.deviceTimeZone),
+    (current, activeGoal) => {
+      const goal = goalForWeightTarget(current.goal, input.startValue, input.targetValue);
+      const recalculation = buildRecalculation(
+        current,
+        activeGoal,
+        { goal },
+        options.deviceTimeZone
+      );
+      plan = recalculation.plan;
+      return recalculation;
+    },
     (tx, current) => {
       const { today } = lockedToday(current, options.deviceTimeZone);
       return replaceActiveGoal(tx, userId, {
-        type: input.type,
+        type: goalForWeightTarget(current.goal, input.startValue, input.targetValue),
         startValue: input.startValue,
         targetValue: input.targetValue,
         startDate: calendarDayToDbDate(today),
@@ -406,7 +448,7 @@ export async function setWeightGoal(
     }
   );
   if (!result || !result.mutation) throw new NotFoundError("Profile not found");
-  return { goal: result.mutation, profile: result.profile };
+  return { goal: result.mutation, profile: result.profile, safety: safetyOf(plan) };
 }
 
 /**
