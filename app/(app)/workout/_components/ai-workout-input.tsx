@@ -40,6 +40,7 @@ import {
 } from "@/stores/workout-draft-store";
 import { reviewFromParse, type ReviewDraft } from "@/lib/workout/ai-draft";
 import { AIWorkoutReview } from "./ai-workout-review";
+import { AiInputNotice } from "@/components/shared/ai-input-notice";
 
 interface AIWorkoutInputProps {
   date: string;
@@ -311,6 +312,8 @@ export function AIWorkoutInput({
         className="w-full bg-background border border-border rounded-xl p-3 text-sm text-text-primary placeholder:text-text-muted resize-none focus:outline-none focus:border-primary/50"
       />
 
+      <AiInputNotice />
+
       <div className="flex items-center justify-between gap-3">
         <p className="text-[10px] text-text-muted">
           Type it however you say it — English or Hinglish. You review before
@@ -320,7 +323,7 @@ export function AIWorkoutInput({
           type="button"
           onClick={handleParse}
           disabled={text.trim().length < 3 || parse.isPending}
-          className="px-4 py-2 bg-primary text-white text-sm font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary-hover transition-colors shrink-0"
+          className="px-4 py-2 bg-primary text-background text-sm font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary-hover transition-colors shrink-0"
         >
           {parse.isPending ? "Reading..." : "Read my workout"}
         </button>

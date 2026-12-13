@@ -11,6 +11,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export interface TemplateExercise {
   exerciseId: string;
@@ -36,7 +37,7 @@ export function useTemplates() {
   return useQuery<WorkoutTemplate[]>({
     queryKey: TEMPLATES_KEY,
     queryFn: async () => {
-      const res = await fetch("/api/templates");
+      const res = await apiFetch("/api/templates");
       if (!res.ok) throw new Error("Failed to fetch templates");
       const data = await res.json();
       return data.templates;
@@ -56,7 +57,7 @@ export function useSaveTemplate() {
       // Optional subset of the session's exercises (for split templates).
       exerciseIds?: string[];
     }) => {
-      const res = await fetch("/api/templates", {
+      const res = await apiFetch("/api/templates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -81,7 +82,7 @@ export function useAppendToTemplate() {
       exerciseIds?: string[];
     }) => {
       const { templateId, ...payload } = data;
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/templates/${encodeURIComponent(templateId)}/append`,
         {
           method: "POST",
@@ -109,7 +110,7 @@ export function useUpdateTemplate() {
       exercises: TemplateExercise[];
     }) => {
       const { templateId, ...payload } = data;
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/templates/${encodeURIComponent(templateId)}`,
         {
           method: "PUT",
@@ -132,7 +133,7 @@ export function useDeleteTemplate() {
 
   return useMutation({
     mutationFn: async (templateId: string) => {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/templates/${encodeURIComponent(templateId)}`,
         { method: "DELETE" }
       );
@@ -150,7 +151,7 @@ export function useStartFromTemplate(date: string) {
 
   return useMutation({
     mutationFn: async (templateId: string) => {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/templates/${encodeURIComponent(templateId)}/start`,
         {
           method: "POST",

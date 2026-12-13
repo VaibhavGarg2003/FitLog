@@ -21,6 +21,7 @@
 import { Pool } from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, Prisma } from "@prisma/client";
+import { prisma } from "@/lib/supabase/prisma";
 import { ServiceUnavailableError } from "@/lib/utils/errors";
 
 const globalForDeleter = globalThis as unknown as {
@@ -152,4 +153,24 @@ export async function deleteUserAccount(userId: string): Promise<boolean> {
   } catch (error) {
     mapDeletionError(error);
   }
+}
+
+/**
+ * Registration details, read BEFORE deletion (the row is about to go). The
+ * legally required copy is written by the deletion function itself
+ * (db/roles/007); this is only for tidying related rows.
+ */
+export async function findRegistrationDetails(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true, name: true, createdAt: true },
+  });
+}
+
+/** Retention: registration records older than the legal period. */
+export async function deleteAccountRecordsBefore(cutoff: Date): Promise<number> {
+  const { count } = await prisma.accountDeletionRecord.deleteMany({
+    where: { deletedAt: { lt: cutoff } },
+  });
+  return count;
 }

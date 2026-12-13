@@ -21,6 +21,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface Profile {
   id: string;
@@ -66,7 +67,7 @@ interface Profile {
 }
 
 async function fetchProfile(): Promise<Profile> {
-  const res = await fetch("/api/profile");
+  const res = await apiFetch("/api/profile");
   if (!res.ok) {
     const data = await res.json();
     throw new Error(data.error || "Failed to fetch profile");

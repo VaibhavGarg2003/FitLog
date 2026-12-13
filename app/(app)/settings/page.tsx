@@ -26,17 +26,20 @@ import { useRouter } from "next/navigation";
 import { useProfile } from "@/lib/hooks/use-profile";
 import { useQueryClient } from "@tanstack/react-query";
 import { GoalCard } from "./_components/goal-card";
+import { HealthNotice } from "@/components/shared/health-notice";
 import { TimezoneCard } from "./_components/timezone-card";
 import { CoachCheckinsCard } from "./_components/coach-checkins-card";
 import { SigninMethodsCard } from "./_components/signin-methods-card";
 import { SharedLinksCard } from "./_components/shared-links-card";
 import { BuddiesChatCard } from "./_components/buddies-chat-card";
 import { DangerZoneCard } from "./_components/danger-zone-card";
+import { YourDataCard } from "./_components/your-data-card";
 import { InstallAppCard } from "@/components/pwa/install-button";
 import { signOutClient } from "@/lib/offline/sign-out";
 import { useOutbox } from "@/lib/offline/outbox-provider";
 import { cn } from "@/lib/utils/cn";
 import { deviceTimeZone } from "@/lib/utils/local-date";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 const ACTIVITY_OPTIONS = [
   { value: "SEDENTARY", label: "Sedentary", desc: "Desk job, no exercise" },
@@ -70,10 +73,10 @@ export default function SettingsPage() {
 
   async function handleSignOut() {
     setSigningOut(true);
-    // Server clears httpOnly session cookies; the helper also warns about
-    // sets not yet synced and clears cached query data for the next user.
-    const signedOut = await signOutClient(userId, queryClient);
-    if (!signedOut) {
+    // Warns about unsynced sets, clears this account's data from the
+    // browser, and stays put (after telling the user) if logout failed.
+    const result = await signOutClient(userId, queryClient);
+    if (result !== "signed-out") {
       setSigningOut(false);
       return;
     }
@@ -83,7 +86,11 @@ export default function SettingsPage() {
 
   const [weight, setWeight] = useState("");
   const [activity, setActivity] = useState("");
-  const [goal, setGoal] = useState("");
+  // null = follow the saved profile. The Weight Goal card can change the
+  // profile's goal too, so a copy captured at load would go stale and the next
+  // Recalculate would send the old goal back, silently undoing that change.
+  const [goalChoice, setGoalChoice] = useState<string | null>(null);
+  const goal = goalChoice ?? profile?.goal ?? "MAINTAIN";
   const [dietary, setDietary] = useState("");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
@@ -92,7 +99,6 @@ export default function SettingsPage() {
   if (profile && !weight && !activity) {
     setWeight(profile.weightKg?.toString() ?? "");
     setActivity(profile.activityLevel ?? "MODERATE");
-    setGoal(profile.goal ?? "MAINTAIN");
     setDietary(profile.dietaryType ?? "NON_VEG");
   }
 
@@ -101,13 +107,13 @@ export default function SettingsPage() {
     setMessage("");
 
     try {
-      const res = await fetch("/api/profile", {
+      const res = await apiFetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           weightKg: parseFloat(weight) || undefined,
           activityLevel: activity || undefined,
-          goal: goal || undefined,
+          goal: goalChoice ?? undefined, // only a goal the user picked here
           dietaryType: dietary || undefined,
           // Dates the target-history row on the user's calendar if the
           // background timezone sync has not landed yet.
@@ -116,10 +122,17 @@ export default function SettingsPage() {
       });
 
       if (!res.ok) throw new Error("Failed to update");
+      const saved: { targetSafety?: { adjusted: boolean; message?: string } } =
+        await res.json();
 
       // Invalidate profile cache so dashboard picks up new targets
-      queryClient.invalidateQueries({ queryKey: ["profile"] });
-      setMessage("✅ Targets recalculated and saved!");
+      await queryClient.invalidateQueries({ queryKey: ["profile"] });
+      setGoalChoice(null); // the saved profile now holds the choice
+      setMessage(
+        saved.targetSafety?.adjusted
+          ? `⚠️ Saved with a safer pace. ${saved.targetSafety.message ?? ""} Your calorie target follows that safe pace.`
+          : "✅ Targets recalculated and saved!"
+      );
     } catch {
       setMessage("❌ Failed to update. Please try again.");
     } finally {
@@ -185,6 +198,7 @@ export default function SettingsPage() {
                 </p>
               </div>
             </div>
+            <HealthNotice />
           </div>
 
           {/* Install as an app — renders only when the browser allows it */}
@@ -212,6 +226,9 @@ export default function SettingsPage() {
           <BuddiesChatCard />
 
           <SharedLinksCard />
+
+          {/* Download everything + links to the Privacy Policy and Terms */}
+          <YourDataCard />
 
           {/* Permanent account deletion — hidden when not provisioned */}
           <DangerZoneCard />
@@ -298,7 +315,7 @@ export default function SettingsPage() {
                   <button
                     key={opt.value}
                     type="button"
-                    onClick={() => setGoal(opt.value)}
+                    onClick={() => setGoalChoice(opt.value)}
                     className={cn(
                       "p-3 rounded-lg text-sm font-medium transition-colors",
                       goal === opt.value
@@ -342,13 +359,13 @@ export default function SettingsPage() {
             type="button"
             onClick={handleRecalculate}
             disabled={saving}
-            className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+            className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
           >
             {saving ? "Recalculating..." : "Recalculate Targets"}
           </button>
 
           {message && (
-            <p className="text-sm text-center">{message}</p>
+            <p role="status" className="text-sm text-center">{message}</p>
           )}
         </div>
       </div>

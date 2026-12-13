@@ -24,12 +24,15 @@ const req = (method: string, body?: unknown) =>
     body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
   });
 
-const GOAL = { type: "LOSE_FAT", startValue: 84, targetValue: 76, timelineMonths: 4 };
+// What the service receives: weights and a timeline. The goal TYPE is derived
+// server-side, so a type the browser sends is accepted and ignored.
+const GOAL = { startValue: 84, targetValue: 76, timelineMonths: 4 };
+const SAFE = { adjusted: false };
 
 beforeEach(() => {
   vi.clearAllMocks();
   getAuthUserId.mockResolvedValue("u1");
-  setWeightGoal.mockResolvedValue({ goal: { id: "g1", ...GOAL }, profile: {} });
+  setWeightGoal.mockResolvedValue({ goal: { id: "g1", ...GOAL }, profile: {}, safety: SAFE });
   removeWeightGoal.mockResolvedValue({ removed: 1, profile: {} });
 });
 
@@ -38,7 +41,7 @@ describe("POST /api/goals", () => {
     const res = await POST(req("POST", { ...GOAL, timezone: "Asia/Kolkata" }));
 
     expect(res.status).toBe(201);
-    expect(await res.json()).toMatchObject({ id: "g1" });
+    expect(await res.json()).toMatchObject({ id: "g1", targetSafety: SAFE });
     expect(setWeightGoal).toHaveBeenCalledWith("u1", GOAL, {
       deviceTimeZone: "Asia/Kolkata",
     });
@@ -51,7 +54,7 @@ describe("POST /api/goals", () => {
   });
 
   it("defaults the timeline and rejects invalid goals before any write", async () => {
-    const noTimeline = { type: GOAL.type, startValue: GOAL.startValue, targetValue: GOAL.targetValue };
+    const noTimeline = { startValue: GOAL.startValue, targetValue: GOAL.targetValue };
     await POST(req("POST", noTimeline));
     expect(setWeightGoal).toHaveBeenLastCalledWith(
       "u1",
@@ -64,6 +67,18 @@ describe("POST /api/goals", () => {
     expect((await POST(req("POST", { ...GOAL, targetValue: 5 }))).status).toBe(400);
     expect((await POST(req("POST", "{not json"))).status).toBe(400);
     expect(setWeightGoal).not.toHaveBeenCalled();
+  });
+
+  it("ignores a goal type sent by an older client", async () => {
+    await POST(req("POST", { ...GOAL, type: "GAIN_MUSCLE" }));
+    expect(setWeightGoal).toHaveBeenCalledWith("u1", GOAL, { deviceTimeZone: undefined });
+  });
+
+  it("passes the safety verdict through to the client", async () => {
+    const adjusted = { adjusted: true, message: "Too fast." };
+    setWeightGoal.mockResolvedValue({ goal: { id: "g1" }, profile: {}, safety: adjusted });
+    const res = await POST(req("POST", GOAL));
+    expect(await res.json()).toMatchObject({ targetSafety: adjusted });
   });
 
   it("rejects unauthenticated requests", async () => {

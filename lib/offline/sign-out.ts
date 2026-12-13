@@ -6,20 +6,22 @@
  * this phone, so signing out must:
  *   1. warn if this user has sets that never reached the server — and if the
  *      queue can't even be read, say so rather than pretend there are none
- *   2. delete them ONLY if the user agreed AND the server really signed them
- *      out — if the logout request failed, the session may still be valid and
- *      the sets can still sync, so throwing them away would lose real data.
+ *   2. delete them ONLY if the user agreed AND the sign-out really happened —
+ *      if the logout request failed, the session is still valid and the sets
+ *      can still sync, so throwing them away would lose real data.
  *
  * Callers must pass the AUTHORITATIVE user id (the server layout's, via the
  * outbox provider or a server page prop) — not a profile query that may not
  * have loaded yet.
  *
- * The in-memory query cache is cleared either way (existing behaviour: the
- * next person on this device gets a clean slate).
+ * After a confirmed sign-out the query cache and this account's browser drafts
+ * are cleared, and other tabs are told to reload, so the next person on this
+ * device gets a clean slate.
  */
 
 import type { QueryClient } from "@tanstack/react-query";
 import { getOutboxStore } from "./outbox-store";
+import { announceAccountChange, clearAccountLocalData } from "@/lib/auth/account-local-data";
 
 /** Number of this user's queued sets, or null if it couldn't be determined. */
 export async function unsyncedSetCount(userId: string | null | undefined): Promise<number | null> {
@@ -41,28 +43,43 @@ export function unsyncedWarning(count: number | null): string {
     : `${count} sets you logged haven't reached the server yet. Signing out deletes them from this phone. Sign out anyway?`;
 }
 
+export type SignOutResult = "signed-out" | "cancelled" | "failed";
+
 /**
- * Returns false if the user cancelled. Otherwise signs out and clears client
- * data; the caller navigates to /login.
+ * Sign out, clear this account's data from the browser, and tell other tabs.
+ *
+ *   "signed-out" — done; the caller navigates to /login.
+ *   "cancelled"  — the user chose to keep their unsynced sets.
+ *   "failed"     — FitLog couldn't be reached, so NOTHING changed and the
+ *                  user has been told; the caller stays put. (This used to
+ *                  report success while the session was still valid.)
  */
 export async function signOutClient(
   userId: string | null | undefined,
   queryClient: QueryClient
-): Promise<boolean> {
+): Promise<SignOutResult> {
   const unsynced = await unsyncedSetCount(userId);
   if (unsynced !== 0 && !window.confirm(unsyncedWarning(unsynced))) {
-    return false;
+    return "cancelled";
   }
 
-  let loggedOut = false;
+  let result: { ok?: boolean; revoked?: boolean } | null = null;
   try {
     const res = await fetch("/api/auth/logout", { method: "POST" });
-    loggedOut = res.ok;
+    if (res.ok) result = await res.json().catch(() => ({ ok: true }));
   } catch {
-    // Still leave the app even if the request fails (existing behaviour).
+    // Network failure: handled below.
   }
 
-  if (loggedOut && unsynced !== 0 && userId) {
+  if (!result?.ok) {
+    window.alert(
+      "Couldn't reach FitLog to sign you out, so you're still signed in. " +
+        "Check your connection and try again."
+    );
+    return "failed";
+  }
+
+  if (unsynced !== 0 && userId) {
     try {
       await getOutboxStore().clearUser(userId);
     } catch {
@@ -74,6 +91,16 @@ export async function signOutClient(
       );
     }
   }
+
+  clearAccountLocalData();
   queryClient.clear();
-  return true;
+  announceAccountChange();
+
+  if (result.revoked === false) {
+    window.alert(
+      "You're signed out on this device. FitLog's server couldn't end your other " +
+        "sessions just now; if you used a shared device, sign in and out again later."
+    );
+  }
+  return "signed-out";
 }

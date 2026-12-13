@@ -62,7 +62,7 @@ export function DateStrip() {
                 // Laptop: equal-width day cells fill the content canvas
                 "lg:flex-1 lg:min-w-0 lg:py-2.5",
                 isSelected
-                  ? "bg-primary text-white shadow-md"
+                  ? "bg-primary text-background shadow-md"
                   : isFuture
                   ? "bg-surface hover:bg-surface-hover text-text-muted opacity-60"
                   : "bg-surface hover:bg-surface-hover text-text-secondary"

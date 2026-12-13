@@ -813,7 +813,7 @@ export default function WorkoutPage() {
                   type="button"
                   onClick={handleFinish}
                   disabled={finishSession.isPending}
-                  className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50"
+                  className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50"
                 >
                   {finishSession.isPending ? "Finishing..." : "Complete Workout ✅"}
                 </button>
@@ -934,7 +934,7 @@ export default function WorkoutPage() {
             <button
               type="button"
               onClick={() => setWorkoutCompleted(null)}
-              className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover transition-colors"
+              className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover transition-colors"
             >
               Done
             </button>
@@ -996,7 +996,7 @@ export default function WorkoutPage() {
                   type="button"
                   onClick={handleStartSession}
                   disabled={startSession.isPending || startFromTemplate.isPending}
-                  className="w-full py-4 bg-primary text-white font-bold rounded-2xl hover:bg-primary-hover disabled:opacity-50 transition-colors text-lg shadow-md"
+                  className="w-full py-4 bg-primary text-background font-bold rounded-2xl hover:bg-primary-hover disabled:opacity-50 transition-colors text-lg shadow-md"
                   style={{ boxShadow: "0 4px 20px rgba(34, 197, 94, 0.3)" }}
                 >
                   {startSession.isPending ? "Starting..." : "🏋️ Start Workout"}

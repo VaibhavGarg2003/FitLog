@@ -1,0 +1,93 @@
+# Nightly Encrypted Database Backup
+# ═════════════════════════════════
+#
+# WHY: Supabase's free plan gives no restorable backups. A bad migration, an
+# accidental delete or a lost project would otherwise be permanent.
+#
+# WHAT: every night, dump the production database with the read-only
+# fitlog_backup role (db/roles/006_backup_role.sql) from ONE consistent
+# snapshot (scripts/backup-dump.sh), check the dump is readable, encrypt it with `age` to the owner's PUBLIC key, and keep it as a
+# workflow artifact for 14 days. Only the owner's PRIVATE key (kept offline,
+# never in GitHub) can decrypt it, so the artifact is safe even though this
+# repository is public. Restore steps: docs/BACKUP_AND_RESTORE.md.
+#
+# REQUIRED REPO SECRETS:
+#   BACKUP_DATABASE_URL   session-pooler URL for fitlog_backup (port 5432)
+#   BACKUP_AGE_RECIPIENT  the owner's age public key (starts with "age1")
+#
+# A failed run makes GitHub email the owner. COST: $0 (a few minutes/night).
+
+name: Database Backup
+
+on:
+  schedule:
+    - cron: "41 20 * * *" # daily 20:41 UTC (02:11 IST — quiet hours)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check secrets
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          if [ -z "$BACKUP_DATABASE_URL" ] || [ -z "$BACKUP_AGE_RECIPIENT" ]; then
+            echo "::error::BACKUP_DATABASE_URL and BACKUP_AGE_RECIPIENT secrets must be set (docs/BACKUP_AND_RESTORE.md)."
+            exit 1
+          fi
+          case "$BACKUP_AGE_RECIPIENT" in
+            age1*) ;;
+            *) echo "::error::BACKUP_AGE_RECIPIENT must be an age PUBLIC key (age1...), never the private key."; exit 1 ;;
+          esac
+
+      # pg_dump must be at least as new as the server (Supabase runs Postgres 17).
+      - name: Install PostgreSQL 17 client and age
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17 age
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Checkout (for scripts/backup-dump.sh)
+        uses: actions/checkout@v4
+
+      - name: Dump (one snapshot), verify, encrypt
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          stamp=$(date -u +%Y-%m-%dT%H%MZ)
+          work=$(mktemp -d)
+
+          # public.dump + auth_users.csv + auth_identities.csv, all read from
+          # ONE database snapshot, checked before we keep them.
+          PG_BIN=/usr/lib/postgresql/17/bin bash scripts/backup-dump.sh "$BACKUP_DATABASE_URL" "$work"
+
+          # Bundle + encrypt. Plaintext never leaves this runner.
+          tar -C "$work" -cf "$work/fitlog-$stamp.tar" public.dump auth_users.csv auth_identities.csv
+          age --encrypt --recipient "$BACKUP_AGE_RECIPIENT"             --output "fitlog-backup-$stamp.tar.age" "$work/fitlog-$stamp.tar"
+          rm -rf "$work"
+
+          ls -l fitlog-backup-*.tar.age
+          echo "BACKUP_FILE=$(ls fitlog-backup-*.tar.age)" >> "$GITHUB_ENV"
+
+      - name: Keep for 14 days
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_FILE }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 14
+          if-no-files-found: error
+          compression-level: 0 # already compressed + encrypted

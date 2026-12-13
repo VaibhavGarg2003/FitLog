@@ -36,6 +36,9 @@ import { todayForUser } from "@/lib/utils/local-date";
 import { OutboxProvider } from "@/lib/offline/outbox-provider";
 import { OfflineBanner } from "@/components/pwa/offline-banner";
 import { LiveChatProvider } from "@/components/chat/live-provider";
+import { LegalUpdateBanner } from "@/components/legal/legal-update-banner";
+import { LEGAL_VERSION } from "@/lib/legal/config";
+import { AccountWatcher } from "@/components/shared/account-watcher";
 
 export default async function AppLayout({
   children,
@@ -73,11 +76,25 @@ export default async function AppLayout({
       {/* LiveChatProvider: the live-chat socket (buddies who opted in only);
           chat falls back to polling without it. */}
       <LiveChatProvider>
-      <div className="w-full min-h-dvh bg-background flex flex-col">
+      {/* data-fitlog-account: which account this page belongs to; every
+          API call from it says so (lib/api/api-fetch.ts). */}
+      <div
+        data-fitlog-account={userId}
+        className="w-full min-h-dvh bg-background flex flex-col"
+      >
+        <AccountWatcher />
         {/* Desktop nav + mobile logo/home bar (responsive; see top-nav.tsx) */}
         <TopNav />
         {/* Offline / sync status — renders nothing when all is well */}
         <OfflineBanner />
+        {/* Terms / Privacy Policy notice — only while the version this user
+            agreed to is not the current one (see legal-update-banner.tsx) */}
+        {shell.legalVersion !== LEGAL_VERSION && (
+          <LegalUpdateBanner
+            currentVersion={LEGAL_VERSION}
+            agreedVersion={shell.legalVersion}
+          />
+        )}
         {/* Bottom padding only below lg where the fixed BottomNav sits. */}
         <main className="w-full flex-1 px-4 sm:px-6 lg:px-8 xl:px-10 pt-4 pb-24 lg:pb-8">
           {children}

@@ -9,6 +9,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface Exercise {
   id: string;
@@ -35,7 +36,7 @@ async function fetchExercises(
   if (options.category) params.set("category", options.category);
   if (options.query) params.set("q", options.query);
 
-  const res = await fetch(`/api/exercises?${params.toString()}`);
+  const res = await apiFetch(`/api/exercises?${params.toString()}`);
   if (!res.ok) throw new Error("Failed to fetch exercises");
   const data = await res.json();
   return data.exercises;

@@ -54,6 +54,16 @@ function createPrismaClient(): PrismaClient {
     // (Related: migrations can NOT run through the pooler — transaction-mode
     // pgbouncer can't hold the session state DDL needs. That's why
     // migrate deploy uses DIRECT_URL, port 5432.)
+
+    // FAIL FAST UNDER LOAD (launch audit N13). Without these, a request
+    // waiting for a connection — or stuck on a query — waits until Vercel
+    // kills the function, holding its slot the whole time. Now it gives up
+    // with an error the route turns into a clean 500 (and a Sentry event):
+    //   10 s to get a connection from the pooler,
+    //   25 s for any one query (client-side; the transaction pooler does not
+    //   accept a server-side statement_timeout as a startup setting).
+    connectionTimeoutMillis: 10_000,
+    query_timeout: 25_000,
   });
 
   // Step 2: Create the adapter that bridges pg ↔ Prisma

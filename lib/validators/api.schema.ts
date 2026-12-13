@@ -19,9 +19,27 @@ import { z } from "zod";
 import { isValidTimeZone } from "@/lib/utils/local-date";
 
 /** "YYYY-MM-DD" — the only date format the API accepts */
+/**
+ * A calendar day, "YYYY-MM-DD", that really exists.
+ *
+ * The shape alone is not enough: "2026-02-31" matches it, and JavaScript
+ * silently rolls it into March — a meal or workout filed days away from where
+ * the user put it — while "2026-99-99" becomes Invalid Date and a 500. So the
+ * day must survive a round trip through a UTC date, and fall in a sane range.
+ */
 export const dateStrSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD")
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    const year = parsed.getUTCFullYear();
+    return (
+      !Number.isNaN(parsed.getTime()) &&
+      parsed.toISOString().slice(0, 10) === value &&
+      year >= 1900 &&
+      year <= 2100
+    );
+  }, "That date does not exist");
 
 export const mealTypeSchema = z.enum([
   "BREAKFAST",
@@ -37,6 +55,9 @@ export const logDbFoodSchema = z.object({
   mealType: mealTypeSchema,
   quantityGrams: z.number().positive().max(5000),
   isRestaurant: z.boolean().default(false),
+  // The browser's id for this action; a retry re-sends the same one, so a
+  // lost response never logs the food twice (launch audit N8).
+  requestId: z.string().uuid().optional(),
 });
 
 // ─── POST /api/nutrition/log — custom food ───────────────────
@@ -50,6 +71,9 @@ export const logCustomFoodSchema = z.object({
   protein: z.number().min(0).max(1000).default(0),
   carbs: z.number().min(0).max(1000).default(0),
   fat: z.number().min(0).max(1000).default(0),
+  // The browser's id for this action; a retry re-sends the same one, so a
+  // lost response never logs the food twice (launch audit N8).
+  requestId: z.string().uuid().optional(),
 });
 
 // ─── /api/foods/custom — user-owned food entries ─────────────
@@ -291,6 +315,9 @@ export const parseMealRequestSchema = z.object({
     .max(1000),
   mealType: mealTypeSchema,
   date: dateStrSchema,
+  // The browser's id for this action; a retry re-sends the same one, so a
+  // lost response never logs the food twice (launch audit N8).
+  requestId: z.string().uuid().optional(),
 });
 
 // ─── POST /api/ai/parse-workout — natural language workout ───
@@ -331,22 +358,8 @@ const aiImportSetSchema = z
 /** Total rows one import may create. Mirrors MAX_TOTAL_SETS in the parser. */
 const MAX_IMPORT_SETS = 40;
 
-/**
- * A date that is BOTH well-formed and real.
- *
- * dateStrSchema checks the shape only, so "2026-02-31" passes and JavaScript
- * silently rolls it into March — a workout filed three days from where the
- * user put it. That is tolerable for a read endpoint; it is not tolerable for
- * a write that creates a session. (The shared schema is left alone: tightening
- * it is a change every route would need re-testing for.)
- */
-const realDateSchema = dateStrSchema.refine((value) => {
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return (
-    !Number.isNaN(parsed.getTime()) &&
-    parsed.toISOString().slice(0, 10) === value
-  );
-}, "That date does not exist");
+/** Kept as a name for readability at the import call site; same rule. */
+const realDateSchema = dateStrSchema;
 
 export const aiImportSchema = z
   .object({
@@ -399,4 +412,11 @@ export const aiImportSchema = z
 // ACCOUNT_DELETION_DATABASE_URL + private.delete_user_account are provisioned.
 export const deleteAccountSchema = z.object({
   confirm: z.literal("DELETE"),
+});
+
+// ── Legal consent (banner for existing accounts) ─────────────────────────
+// The client echoes the version of the Terms + Privacy Policy it displayed;
+// the route compares it with the current one before recording agreement.
+export const acceptLegalSchema = z.object({
+  version: z.string().min(1).max(32),
 });

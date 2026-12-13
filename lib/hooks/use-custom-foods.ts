@@ -15,6 +15,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export interface CustomFood {
   id: string;
@@ -44,7 +45,7 @@ export function useCustomFoods() {
   return useQuery<CustomFood[]>({
     queryKey: ["foods", "custom"],
     queryFn: async () => {
-      const res = await fetch("/api/foods/custom");
+      const res = await apiFetch("/api/foods/custom");
       if (!res.ok) throw new Error("Failed to load your saved foods");
       const data = await res.json();
       return data.foods;
@@ -66,7 +67,7 @@ export function useSaveCustomFood() {
 
   return useMutation({
     mutationFn: async (data: CustomFoodInput): Promise<CustomFood> => {
-      const res = await fetch("/api/foods/custom", {
+      const res = await apiFetch("/api/foods/custom", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -87,7 +88,7 @@ export function useDeleteCustomFood() {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      const res = await fetch(`/api/foods/custom/${encodeURIComponent(id)}`, {
+      const res = await apiFetch(`/api/foods/custom/${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Could not delete your food");

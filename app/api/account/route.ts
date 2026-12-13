@@ -16,10 +16,12 @@ import { z } from "zod";
 import { createClient, getAuthUserId } from "@/lib/supabase/server";
 import {
   deleteUserAccount,
+  findRegistrationDetails,
   isAccountDeletionProvisioned,
 } from "@/lib/repositories/account.repository";
 import { deleteAccountSchema } from "@/lib/validators/api.schema";
 import { handleRouteError } from "@/lib/utils/errors";
+import { removeBetaInvite } from "@/lib/repositories/beta-invite.repository";
 
 export async function GET() {
   try {
@@ -61,14 +63,41 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    const supabase = await createClient();
+
+    // The address, for tidying the invite list afterwards (best effort).
+    const email = await accountEmail(userId, supabase);
+
+    // One database transaction (private.delete_user_account, db/roles/007):
+    // writes the legally required registration record (kept 180 days,
+    // Privacy §6) AND deletes the account. They commit together or not at
+    // all, so no failure or retry can leave a deleted account unrecorded.
     await deleteUserAccount(userId);
 
+    // The account is gone. What follows is tidying: it must not turn a
+    // successful deletion into an error the browser would show.
+    if (email) {
+      // The invite list holds the address too; a deleted account's must go.
+      await removeBetaInvite(email).catch((error) =>
+        console.error("[account] invite cleanup failed:", error)
+      );
+    }
     // Mandatory: JWT remains valid until expiry even after auth.users is gone.
-    const supabase = await createClient();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut().catch(() => {});
 
     return NextResponse.json({ deleted: true });
   } catch (error) {
     return handleRouteError(error, "DELETE /api/account");
   }
+}
+
+/** The account's email: from the FitLog profile, or from the login. Null if unknown. */
+async function accountEmail(
+  userId: string,
+  supabase: Awaited<ReturnType<typeof createClient>>
+): Promise<string | null> {
+  const fromProfile = await findRegistrationDetails(userId);
+  if (fromProfile) return fromProfile.email;
+  const { data } = await supabase.auth.getUser().catch(() => ({ data: { user: null } }));
+  return data.user?.email ?? null;
 }

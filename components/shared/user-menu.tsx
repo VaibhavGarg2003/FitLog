@@ -74,9 +74,10 @@ export function UserMenu({ userId: serverUserId }: UserMenuProps = {}) {
 
   async function handleSignOut() {
     setSigningOut(true);
-    // Warns about sets not yet synced; leaves the app even if logout fails.
-    const signedOut = await signOutClient(userId, queryClient);
-    if (!signedOut) {
+    // Warns about unsynced sets, clears this account's data from the
+    // browser, and stays put (after telling the user) if logout failed.
+    const result = await signOutClient(userId, queryClient);
+    if (result !== "signed-out") {
       setSigningOut(false);
       return;
     }

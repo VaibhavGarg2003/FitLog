@@ -36,6 +36,7 @@
 
 import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
+import { isTransactionTimeout } from "@/lib/repositories/prisma-errors";
 
 export class UserFacingError extends Error {
   /** HTTP status this error maps to when it reaches a route boundary */
@@ -108,7 +109,9 @@ export class TooManyRequestsError extends UserFacingError {
 export class ServiceUnavailableError extends UserFacingError {
   readonly httpStatus = 503;
   constructor(
-    message = "This action is temporarily unavailable. Please try again later."
+    message = "This action is temporarily unavailable. Please try again later.",
+    /** Sent as the Retry-After header when set. */
+    readonly retryAfterSeconds?: number
   ) {
     super(message);
     this.name = "ServiceUnavailableError";
@@ -130,9 +133,25 @@ export function handleRouteError(
   if (error instanceof UserFacingError) {
     // Expected failure — log for visibility, no Sentry noise.
     console.warn(`[${context}] ${error.name}: ${error.message}`);
+    const retryAfter =
+      error instanceof ServiceUnavailableError ? error.retryAfterSeconds : undefined;
     return NextResponse.json(
       { error: error.message },
-      { status: error.httpStatus }
+      {
+        status: error.httpStatus,
+        ...(retryAfter ? { headers: { "Retry-After": String(retryAfter) } } : {}),
+      }
+    );
+  }
+
+  // Every pooled connection busy for a moment, or a transaction that ran out
+  // of time (Prisma P2028): nothing was written, and trying again soon works.
+  // Say so, instead of an unexplained 500.
+  if (isTransactionTimeout(error)) {
+    console.warn(`[${context}] transaction timed out (P2028)`);
+    return NextResponse.json(
+      { error: "FitLog is busy right now. Please try again in a moment." },
+      { status: 503, headers: { "Retry-After": "5" } }
     );
   }
 

@@ -14,6 +14,14 @@
  */
 
 import { prisma } from "@/lib/supabase/prisma";
+import {
+  DAILY_WRITE_LIMITS,
+  TOTAL_LIMITS,
+  assertWithinBudget,
+  assertWithinTotal,
+  budgetWindowStart,
+  lockWriteBudget,
+} from "@/lib/repositories/write-budget";
 
 export interface CustomFoodInput {
   name: string;
@@ -69,10 +77,27 @@ export async function findCustomFoodById(id: string, userId: string) {
  * leaving a stale duplicate behind for search to offer.
  */
 export async function upsertCustomFood(userId: string, data: CustomFoodInput) {
-  return prisma.customFood.upsert({
-    where: { userId_name: { userId, name: data.name } },
-    create: { userId, ...data },
-    update: data,
+  return prisma.$transaction(async (tx) => {
+    // Budgets apply to NEW entries only; re-saving an existing name is an edit.
+    await lockWriteBudget(tx, userId, "customFoods");
+    const existing = await tx.customFood.findUnique({
+      where: { userId_name: { userId, name: data.name } },
+      select: { id: true },
+    });
+    if (!existing) {
+      const total = await tx.customFood.count({ where: { userId } });
+      const today = await tx.customFood.count({
+        where: { userId, createdAt: { gte: budgetWindowStart() } },
+      });
+      assertWithinTotal(total, TOTAL_LIMITS.customFoods, "saved foods");
+      assertWithinBudget(today, 1, DAILY_WRITE_LIMITS.customFoods, "saved foods");
+    }
+
+    return tx.customFood.upsert({
+      where: { userId_name: { userId, name: data.name } },
+      create: { userId, ...data },
+      update: data,
+    });
   });
 }
 

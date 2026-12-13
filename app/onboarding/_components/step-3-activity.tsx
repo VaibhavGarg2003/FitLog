@@ -108,7 +108,7 @@ export function Step3Activity() {
           className={cn(
             "sm:min-w-[12rem] py-3 px-6 font-semibold rounded-xl transition-colors",
             formData.activityLevel
-              ? "bg-primary text-white hover:bg-primary/90"
+              ? "bg-primary text-background hover:bg-primary/90"
               : "bg-border text-text-muted cursor-not-allowed"
           )}
         >

@@ -30,6 +30,7 @@ import {
   calculateTDEE,
   calculateGoalFromTimeline,
 } from "@/lib/engine";
+import { HealthNotice } from "@/components/shared/health-notice";
 
 /** Schema bounds — used for range checks and placeholder hints. */
 const MIN_TARGET_WEIGHT_KG = 30;
@@ -752,6 +753,7 @@ export function Step4Goal() {
                       per day.
                     </p>
                   )}
+                  <HealthNotice className="mt-2" />
                 </div>
               )}
             </div>
@@ -774,7 +776,7 @@ export function Step4Goal() {
           className={cn(
             "sm:min-w-[12rem] py-3 px-6 font-semibold rounded-xl transition-colors",
             canContinue
-              ? "bg-primary text-white hover:bg-primary-hover"
+              ? "bg-primary text-background hover:bg-primary-hover"
               : "bg-border text-text-muted cursor-not-allowed"
           )}
         >

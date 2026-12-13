@@ -260,7 +260,7 @@ export function Step2Body() {
         <button
           type="button"
           onClick={handleNext}
-          className="sm:min-w-[12rem] py-3 px-6 bg-primary text-white font-semibold rounded-xl hover:bg-primary/90 transition-colors"
+          className="sm:min-w-[12rem] py-3 px-6 bg-primary text-background font-semibold rounded-xl hover:bg-primary/90 transition-colors"
         >
           Continue
         </button>

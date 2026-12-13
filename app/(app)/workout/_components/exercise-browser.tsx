@@ -94,7 +94,7 @@ export function ExerciseBrowser({
               className={cn(
                 "px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-colors",
                 selectedMuscle === group
-                  ? "bg-primary text-white"
+                  ? "bg-primary text-background"
                   : "bg-surface-hover text-text-secondary hover:text-text-primary"
               )}
             >

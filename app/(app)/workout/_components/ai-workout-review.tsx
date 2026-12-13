@@ -441,7 +441,7 @@ export function AIWorkoutReview({
                 type="button"
                 onClick={handleAddWithAI}
                 disabled={addText.trim().length < 3 || addParse.isPending}
-                className="px-3 py-1.5 bg-primary text-white text-sm font-semibold rounded-lg disabled:opacity-50 hover:bg-primary-hover transition-colors"
+                className="px-3 py-1.5 bg-primary text-background text-sm font-semibold rounded-lg disabled:opacity-50 hover:bg-primary-hover transition-colors"
               >
                 {addParse.isPending ? "Reading..." : "Add to this workout"}
               </button>
@@ -568,7 +568,7 @@ export function AIWorkoutReview({
             "w-full py-3 rounded-xl font-semibold transition-colors",
             blocker !== null || busy
               ? "bg-surface-elevated text-text-muted cursor-not-allowed"
-              : "bg-primary text-white hover:bg-primary-hover"
+              : "bg-primary text-background hover:bg-primary-hover"
           )}
         >
           {isImporting

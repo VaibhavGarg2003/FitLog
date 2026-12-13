@@ -9,6 +9,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import { useReport, type ReportReason } from "@/lib/hooks/use-social";
 import { cn } from "@/lib/utils/cn";
+import { useModalFocus } from "@/lib/hooks/use-modal-focus";
 
 const REASONS: { value: ReportReason; label: string }[] = [
   { value: "HARASSMENT", label: "Harassment or bullying" },
@@ -33,17 +34,24 @@ export function ReportDialog({
   const report = useReport();
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState("");
+  const dialogRef = useModalFocus<HTMLDivElement>(onClose);
 
   return (
     <div
       className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Report ${userLabel}`}
     >
-      <div className="w-full max-w-md rounded-2xl border border-border bg-surface-elevated p-5 space-y-4">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="report-dialog-title"
+        tabIndex={-1}
+        className="w-full max-w-md rounded-2xl border border-border bg-surface-elevated p-5 space-y-4 focus:outline-none"
+      >
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-text-primary">Report {userLabel}</h2>
+          <h2 id="report-dialog-title" className="text-base font-semibold text-text-primary">
+            Report {userLabel}
+          </h2>
           <button type="button" onClick={onClose} aria-label="Close" className="text-text-muted hover:text-text-primary">
             <X size={18} />
           </button>
@@ -106,7 +114,11 @@ export function ReportDialog({
                 </label>
               ))}
             </fieldset>
+            <label htmlFor="report-details" className="sr-only">
+              Details (optional)
+            </label>
             <textarea
+              id="report-details"
               value={details}
               onChange={(e) => setDetails(e.target.value)}
               maxLength={500}
@@ -114,11 +126,15 @@ export function ReportDialog({
               placeholder="Anything else we should know? (optional)"
               className="w-full rounded-xl border border-border bg-background p-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-accent"
             />
-            {report.error && <p className="text-xs text-danger">{report.error.message}</p>}
+            {report.error && (
+              <p role="alert" className="text-xs text-danger">
+                {report.error.message}
+              </p>
+            )}
             <button
               type="submit"
               disabled={!reason || report.isPending}
-              className="w-full rounded-xl bg-danger py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+              className="w-full rounded-xl bg-red-600 py-2.5 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50"
             >
               {report.isPending ? "Sending…" : "Send report"}
             </button>

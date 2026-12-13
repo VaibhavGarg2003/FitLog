@@ -16,12 +16,14 @@
  */
 
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import { Dumbbell } from "lucide-react";
 import { djangoPublicFetch } from "@/lib/services/django.service";
 import { getAuthUserId } from "@/lib/supabase/server";
 import { APP_NAME } from "@/lib/utils/constants";
 import { CopyPlanButton } from "./copy-button";
+import { LegalLinks } from "@/components/legal/legal-links";
 
 interface SharedExercise {
   exerciseId: string;
@@ -44,14 +46,26 @@ interface ShareData {
   createdAt: string;
 }
 
-async function fetchShare(
+/**
+ * ONE Django call per page view. generateMetadata and the page both need the
+ * share; Next can't de-duplicate the two fetches (each carries its own
+ * timeout signal), so the view count went up by two per visit and a sleeping
+ * Render server was woken twice in a row. React's cache() shares one result
+ * across both for the length of this request.
+ */
+const fetchShare = cache(async function fetchShare(
   slug: string
 ): Promise<{ status: number; data: ShareData | { error?: string } }> {
   const res = await djangoPublicFetch<ShareData | { error?: string }>(
     `/api/share-links/${encodeURIComponent(slug)}`
   );
   return { status: res.status, data: res.data };
-}
+});
+
+// Shared plans carry a first name and a routine: keep them out of search
+// engines (Django marks its JSON noindex too, but that header never reached
+// this HTML page). Link previews in chat apps still work.
+const NOT_INDEXED = { index: false, follow: false } as const;
 
 // ── Open Graph metadata (the WhatsApp preview) ───────────────────
 export async function generateMetadata({
@@ -72,6 +86,7 @@ export async function generateMetadata({
     return {
       title: `Shared plan — ${APP_NAME}`,
       description: `A workout plan shared via ${APP_NAME}.`,
+      robots: NOT_INDEXED,
     };
   }
 
@@ -82,6 +97,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    robots: NOT_INDEXED,
     openGraph: {
       title,
       description,
@@ -200,7 +216,11 @@ export default async function SharePage({
 function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-4">
-      <div className="w-full max-w-md">{children}</div>
+      <div className="w-full max-w-md">
+        {children}
+        {/* A public page: visitors who have never signed up land here. */}
+        <LegalLinks className="mt-8" />
+      </div>
     </div>
   );
 }
@@ -209,7 +229,7 @@ function MarketingCTA() {
   return (
     <Link
       href="/signup"
-      className="inline-block mt-2 py-3 px-6 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover transition-colors"
+      className="inline-block mt-2 py-3 px-6 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover transition-colors"
     >
       Try {APP_NAME} free
     </Link>

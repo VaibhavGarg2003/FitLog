@@ -25,6 +25,7 @@ import {
 } from "@/components/shared/timezone-provider";
 import { TimezoneSelect } from "@/components/shared/timezone-select";
 import { sameTimeZone, timeZoneLabel } from "@/lib/utils/local-date";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export function TimezoneCard() {
   const { savedTimeZone, timeZone } = useUserTimeZone();
@@ -46,7 +47,7 @@ export function TimezoneCard() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/profile/preferences", {
+      const res = await apiFetch("/api/profile/preferences", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ timezone: next, expectedTimezone: savedTimeZone }),
@@ -119,7 +120,7 @@ export function TimezoneCard() {
               type="button"
               onClick={() => save(choice)}
               disabled={busy || !choice}
-              className="flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold bg-primary text-white hover:bg-primary-hover transition-colors disabled:opacity-50"
+              className="flex-1 py-2.5 px-4 rounded-xl text-sm font-semibold bg-primary text-background hover:bg-primary-hover transition-colors disabled:opacity-50"
             >
               {busy ? "Saving…" : "Save"}
             </button>

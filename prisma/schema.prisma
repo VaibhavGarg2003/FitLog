@@ -87,6 +87,7 @@ model User {
   conversationsHigh   Conversation[]       @relation("ConversationHigh")
   conversationMembers ConversationMember[]
   chatWsTickets       ChatWsTicket[]
+  mealLogRequests     MealLogRequest[]
   messagesSent        Message[]
   reportsMade         UserReport[]         @relation("ReportsMade")
   reportsReceived     UserReport[]         @relation("ReportsReceived")
@@ -154,6 +155,15 @@ model Profile {
 
   isOnboarded     Boolean  @default(false) @map("is_onboarded")
   // We track if onboarding is complete. If false, redirect to /onboarding.
+
+  // ── Consent to the Terms + Privacy Policy ──
+  // Which version the user agreed to, and when. Written at onboarding (the
+  // checkbox in Step 1) and again whenever LEGAL_VERSION in
+  // lib/legal/config.ts is bumped and the user agrees to the new one.
+  // Null for accounts created before the documents existed: the app shell
+  // shows them the notice banner until they agree.
+  legalVersion    String?   @map("legal_version")
+  legalAcceptedAt DateTime? @map("legal_accepted_at")
 
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
@@ -577,10 +587,17 @@ model WorkoutTemplate {
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
+  // Set when the template was copied from a shared link (written by the
+  // Django share service). Unique per user, so copying the same plan twice —
+  // a double tap, a retry — keeps ONE copy. NULL for the user's own templates
+  // (Postgres lets any number of NULLs share a unique index).
+  sourceShareSlug String? @map("source_share_slug") @db.VarChar(32)
+
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Covering index for the user_id FK (cascade deletes from users).
   @@index([userId])
+  @@unique([userId, sourceShareSlug])
   @@map("workout_templates")
 }
 
@@ -909,6 +926,15 @@ model UserReport {
   // Copy of the reported message body at report time.
   status         ReportStatus @default(OPEN)
   createdAt      DateTime     @default(now()) @map("created_at")
+  // Moderation (the owner's /admin page). OPEN reports are never deleted
+  // automatically; REVIEWED ones are kept CHAT_REPORT_RETENTION_DAYS after
+  // reviewedAt (lib/legal/config.ts), then the nightly job removes them.
+  reviewedAt     DateTime?    @map("reviewed_at")
+  reviewedBy     String?      @map("reviewed_by") // admin user id
+  resolution     String?      @db.VarChar(500) // what was done, in plain words
+  // Set by the owner when a report must be preserved (a complaint, a police
+  // request, a dispute). The nightly job never deletes a held report.
+  legalHold      Boolean      @default(false) @map("legal_hold")
 
   reporter     User? @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: SetNull)
   reportedUser User? @relation("ReportsReceived", fields: [reportedUserId], references: [id], onDelete: SetNull)
@@ -916,6 +942,8 @@ model UserReport {
   @@index([reporterId, createdAt])
   @@index([reportedUserId])
   @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([reviewedAt])
   @@map("user_reports")
 }
 
@@ -1062,4 +1090,92 @@ enum ReportReason {
 enum ReportStatus {
   OPEN
   REVIEWED
+}
+
+// ─────────────────────────────────────────────────────────────
+// PASSWORD RESET GRANTS
+// ─────────────────────────────────────────────────────────────
+// Proof that the current session came from a password-reset email link.
+// /auth/reset creates one after Supabase verifies the link; the reset form
+// spends it to set a new password WITHOUT the old one. Single use, 15 minutes.
+// Only the SHA-256 of the random grant token is stored; the token itself
+// lives in an httpOnly cookie scoped to /api/auth/password.
+//
+// user_id is the Supabase auth user id. No foreign key to `users`: someone
+// who signed up but never finished onboarding has no `users` row yet, and
+// they must still be able to reset a forgotten password.
+model PasswordResetGrant {
+  tokenHash String    @id @map("token_hash")
+  userId    String    @map("user_id")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_grants")
+}
+
+// ─────────────────────────────────────────────────────────────
+// BETA INVITES (invite-only signup)
+// ─────────────────────────────────────────────────────────────
+// While SIGNUP_MODE is "invite", only these addresses can create an account
+// (email signup, Google sign-in, or a direct Supabase API signup — all three
+// are checked; see lib/auth/beta-access.ts). Existing members are never
+// affected. The owner manages the list on /admin.
+model BetaInvite {
+  email     String   @id // stored trimmed + lower-case
+  note      String?  @db.VarChar(200)
+  invitedBy String?  @map("invited_by") // admin user id, null = added by SQL
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("beta_invites")
+}
+
+// ─────────────────────────────────────────────────────────────
+// MEAL LOG REQUESTS (retry safety)
+// ─────────────────────────────────────────────────────────────
+// One row per "log this food / this meal" action, keyed by an id the browser
+// makes once per action and re-sends on a retry. completedAt is set in the
+// same transaction as the meal write, so a retry after a lost response finds
+// a completed row and writes nothing — instead of doubling the meal's
+// calories (launch audit N8). An AI meal claims its row BEFORE the AI call
+// (completedAt still null), so a duplicate request arriving meanwhile does
+// not call the AI a second time. Rows are only needed for the retry window;
+// the nightly job removes them after 2 days.
+model MealLogRequest {
+  userId      String    @map("user_id")
+  requestId   String    @map("request_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at")
+  completedAt DateTime? @map("completed_at")
+  // Who holds an AI meal's claim. Changes when a stale claim is taken over,
+  // so the earlier holder can no longer release or complete it.
+  claimToken  String?   @map("claim_token") @db.Uuid
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, requestId])
+  @@index([createdAt])
+  @@map("meal_log_requests")
+}
+
+// ─────────────────────────────────────────────────────────────
+// ACCOUNT DELETION RECORDS (legal retention)
+// ─────────────────────────────────────────────────────────────
+// When someone deletes their account, everything they logged is removed at
+// once. Only the registration details below are kept, for 180 days, because
+// India's IT Rules 2021, rule 3(1)(h), ask platforms to keep information
+// collected at registration for 180 days after an account is cancelled. The
+// nightly job deletes each record when its time is up. No foreign key: the
+// account it describes no longer exists.
+model AccountDeletionRecord {
+  id                String   @id @default(uuid())
+  userId            String   @unique @map("user_id")
+  email             String
+  name              String?
+  accountCreatedAt  DateTime @map("account_created_at")
+  deletedAt         DateTime @default(now()) @map("deleted_at")
+
+  @@index([deletedAt])
+  @@map("account_deletion_records")
 }

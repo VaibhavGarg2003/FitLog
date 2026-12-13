@@ -220,6 +220,64 @@ describe("calculateGoalFromTimeline", () => {
     expect(tooFast.isSafe).toBe(false);
   });
 
+  describe("gain ceiling — an unsafe gain is never saved (launch audit N1)", () => {
+    // The audit case: +5 kg in 30 days used to save TDEE + 1,283 kcal/day
+    // with isSafe: false and NO warning message, because the warning was
+    // only written when the calorie floor had been applied.
+    const fiveKgInAMonth = {
+      ...base,
+      currentWeightKg: 70,
+      targetWeightKg: 75,
+      timelineDays: 30,
+    };
+
+    it("caps the target at the fastest safe pace (0.5 kg/week = +550 kcal)", () => {
+      const r = calculateGoalFromTimeline(fiveKgInAMonth);
+      expect(r.mode).toBe("AGGRESSIVE_WARNING");
+      expect(r.isSafe).toBe(false);
+      expect(r.targetCalories).toBe(2600 + 550);
+    });
+
+    it("always explains why, with the honest timeline", () => {
+      const r = calculateGoalFromTimeline(fiveKgInAMonth);
+      // 5 kg × 7700 / 550 = 70 days
+      expect(r.safeTimelineDays).toBe(70);
+      expect(r.warningMessage).toContain("0.5 kg/week");
+      expect(r.warningMessage).toContain("10 weeks");
+    });
+
+    it("caps an absurd request just the same (70 → 100 kg in 30 days)", () => {
+      const r = calculateGoalFromTimeline({ ...fiveKgInAMonth, targetWeightKg: 100 });
+      expect(r.targetCalories).toBe(3150); // was 10,295 before the fix
+    });
+
+    it("leaves a safe gain exactly as requested", () => {
+      // 2 kg in 60 days = 256.7 kcal/day surplus, under the 550 ceiling
+      const r = calculateGoalFromTimeline({ ...fiveKgInAMonth, targetWeightKg: 72, timelineDays: 60 });
+      expect(r.mode).toBe("GAIN_MUSCLE");
+      expect(r.isSafe).toBe(true);
+      expect(r.targetCalories).toBe(2857);
+    });
+  });
+
+  it("clamps an unsafe loss to the 1%-per-week rate even when the floor is far below", () => {
+    // A very active user: TDEE 4000, floor = 75% = 3000. Losing 10 kg in
+    // 30 days asks for 2,567 kcal/day of deficit → 1,433 kcal, below the
+    // floor, so the floor would give 3000 (−1,000/day = 0.91 kg/week).
+    // The 1% rate (0.8 kg/week at 80 kg) allows only −880/day → 3120.
+    const r = calculateGoalFromTimeline({
+      tdee: 4000,
+      bmr: 2100,
+      sex: "MALE",
+      wantsMuscle: false,
+      currentWeightKg: 80,
+      targetWeightKg: 70,
+      timelineDays: 30,
+    });
+    expect(r.isSafe).toBe(false);
+    expect(r.targetCalories).toBe(3120);
+  });
+
   describe("floor on MAINTAIN and GAIN_MUSCLE branches (FIX 8)", () => {
     // A tiny, elderly, sedentary woman: BMR 714, TDEE 857 — below the 1200
     // female floor. Before FIX 8 the gain branch prescribed 878 kcal with

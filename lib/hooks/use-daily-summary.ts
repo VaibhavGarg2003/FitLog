@@ -12,6 +12,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface DailySummary {
   totalCalories: number;
@@ -24,7 +25,7 @@ export function useDailySummary(date: string) {
   return useQuery<DailySummary>({
     queryKey: ["nutrition", "daily", date],
     queryFn: async () => {
-      const res = await fetch(`/api/nutrition/daily?date=${date}`);
+      const res = await apiFetch(`/api/nutrition/daily?date=${date}`);
       if (!res.ok) throw new Error("Failed to fetch daily summary");
       return res.json();
     },

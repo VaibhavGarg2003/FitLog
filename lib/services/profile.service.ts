@@ -27,8 +27,8 @@
  * in UTC: at 00:30 in India it is still yesterday there.
  */
 
-import type { FitnessGoal, Goal, Profile } from "@prisma/client";
-import { calculateFullProfile } from "@/lib/engine";
+import type { Goal, Profile } from "@prisma/client";
+import { calculateFullProfile, goalForWeightTarget } from "@/lib/engine";
 import {
   createUserWithProfile,
   getProfileByUserId,
@@ -41,7 +41,8 @@ import {
   retireActiveGoals,
 } from "@/lib/repositories/progress.repository";
 import { type OnboardingFormData } from "@/lib/validators/onboarding.schema";
-import { NotFoundError } from "@/lib/utils/errors";
+import { NotFoundError, ValidationError } from "@/lib/utils/errors";
+import { LEGAL_VERSION, MIN_AGE } from "@/lib/legal/config";
 import {
   ageOn,
   calendarDayToDbDate,
@@ -86,10 +87,27 @@ export async function completeOnboarding(
   //    Step 4 preview uses, so the previewed plan and the saved plan match.
   const age = ageOn(formData.dateOfBirth, today);
 
+  // The authoritative age gate. The form schema checks the same rule, but it
+  // runs before the user's zone is known and so allows a day of slack; this
+  // is the exact answer on the user's own calendar day.
+  if (age < MIN_AGE) {
+    throw new ValidationError(
+      `You must be at least ${MIN_AGE} years old to use FitLog.`
+    );
+  }
+
   // 2. Build the goal row when the user set a REAL target (not Maintain and
   //    not skipped). A different target weight is what makes a goal meaningful.
+  //
+  //    The goal TYPE follows the weights, exactly as in Settings
+  //    (goalForWeightTarget): a "lose fat" choice with a higher target is a
+  //    gain plan, so the profile, the goal row and the calories all say gain.
+  const goal =
+    formData.goal !== "MAINTAIN" && formData.targetWeightKg != null
+      ? goalForWeightTarget(formData.goal, formData.weightKg, formData.targetWeightKg)
+      : formData.goal;
   const hasRealGoal =
-    formData.goal !== "MAINTAIN" &&
+    goal !== "MAINTAIN" &&
     formData.targetWeightKg != null &&
     formData.targetWeightKg !== formData.weightKg;
 
@@ -109,7 +127,7 @@ export async function completeOnboarding(
     heightCm: formData.heightCm,
     age,
     activityLevel: formData.activityLevel,
-    goal: formData.goal,
+    goal,
     dietaryType: formData.dietaryType, // Step 3: passed to tiered protein system
     targetWeightKg: hasRealGoal ? formData.targetWeightKg : undefined,
     timelineDays,
@@ -117,7 +135,7 @@ export async function completeOnboarding(
 
   const goalExtra = hasRealGoal
     ? {
-        type: formData.goal,
+        type: goal,
         startValue: formData.weightKg,
         targetValue: formData.targetWeightKg!,
         startDate: calendarDayToDbDate(today),
@@ -148,7 +166,7 @@ export async function completeOnboarding(
       weightKg: formData.weightKg,
       sex: formData.sex,
       activityLevel: formData.activityLevel,
-      goal: formData.goal,
+      goal,
       dietaryType: formData.dietaryType,
       strictness: formData.strictness,
       unitSystem: formData.unitSystem,
@@ -156,6 +174,11 @@ export async function completeOnboarding(
       // undefined (not null) when unknown, so re-onboarding never wipes a
       // zone that was already synced.
       timezone: options.timezone,
+      // Consent: the schema only lets a request through with the box ticked
+      // (acceptedLegal: true), so reaching this line IS the agreement. Record
+      // which documents were agreed to, and when.
+      legalVersion: LEGAL_VERSION,
+      legalAcceptedAt: new Date(),
       tdee: calculated.tdee,
       targetCalories: calculated.targetCalories,
       targetProtein: calculated.targetProtein,
@@ -174,7 +197,7 @@ export async function completeOnboarding(
           targetProtein: calculated.targetProtein,
           targetCarbs: calculated.targetCarbs,
           targetFat: calculated.targetFat,
-          goal: formData.goal,
+          goal,
           weightKg: formData.weightKg,
         },
         today,
@@ -292,6 +315,7 @@ function buildRecalculation(
   });
 
   return {
+    plan: calculated.plan,
     data: {
       ...updates,
       ...(establishZone ? { timezone: establishZone } : {}),
@@ -338,11 +362,21 @@ export async function recalculateProfile(
   updates: ProfileUpdates,
   options: { deviceTimeZone?: string } = {}
 ) {
-  const result = await updateProfileWithTargets(userId, (current, activeGoal) =>
-    buildRecalculation(current, activeGoal, updates, options.deviceTimeZone)
-  );
+  let plan: ReturnType<typeof buildRecalculation>["plan"];
+  const result = await updateProfileWithTargets(userId, (current, activeGoal) => {
+    const recalculation = buildRecalculation(
+      current,
+      activeGoal,
+      updates,
+      options.deviceTimeZone
+    );
+    plan = recalculation.plan;
+    return recalculation;
+  });
   if (!result) throw new NotFoundError("Profile not found");
-  return result.profile;
+  // A goal deadline gets closer every day, so a pace that was safe when set
+  // can stop being safe; the engine then holds the safe pace and says why.
+  return { profile: result.profile, safety: safetyOf(plan) };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -355,32 +389,63 @@ export async function recalculateProfile(
 // the user happened to press "Recalculate" in Settings — and target history
 // recorded nothing at all.
 
+/** What Settings tells the user after a save, when safety changed the plan. */
+export type TargetSafety =
+  | { adjusted: false }
+  | { adjusted: true; message: string };
+
+function safetyOf(plan: ReturnType<typeof buildRecalculation>["plan"]): TargetSafety {
+  if (!plan || plan.isSafe) return { adjusted: false };
+  return {
+    adjusted: true,
+    message:
+      plan.warningMessage ??
+      "That pace isn't safe, so your calories were set to the safest pace instead.",
+  };
+}
+
 /**
  * Set (create or replace) the user's active weight goal, then recalculate.
  * Start and deadline are the user's calendar days; the deadline is
  * `timelineMonths` × 30 days out, the same approximation onboarding uses.
+ *
+ * The goal TYPE is derived here, not taken from the browser, and written to
+ * BOTH the goal row and the profile in the same transaction. Before this, a
+ * "maintain" profile could save a loss goal while its calories stayed at
+ * maintenance, because the engine plans from the profile's goal.
  */
 export async function setWeightGoal(
   userId: string,
   input: {
-    type: FitnessGoal;
     startValue: number;
     targetValue: number;
     timelineMonths: number;
   },
   options: { deviceTimeZone?: string } = {}
 ) {
+  // Set inside the transaction by the recalculation below; read after it.
+  let plan: ReturnType<typeof buildRecalculation>["plan"];
+
   const result = await updateProfileWithTargets(
     userId,
     // Deliberately does NOT write startValue into profile.weightKg: the
     // Settings form holds its own copy of the profile weight and would send
     // the old value back on the next Recalculate, silently reverting it.
-    (current, activeGoal) =>
-      buildRecalculation(current, activeGoal, {}, options.deviceTimeZone),
+    (current, activeGoal) => {
+      const goal = goalForWeightTarget(current.goal, input.startValue, input.targetValue);
+      const recalculation = buildRecalculation(
+        current,
+        activeGoal,
+        { goal },
+        options.deviceTimeZone
+      );
+      plan = recalculation.plan;
+      return recalculation;
+    },
     (tx, current) => {
       const { today } = lockedToday(current, options.deviceTimeZone);
       return replaceActiveGoal(tx, userId, {
-        type: input.type,
+        type: goalForWeightTarget(current.goal, input.startValue, input.targetValue),
         startValue: input.startValue,
         targetValue: input.targetValue,
         startDate: calendarDayToDbDate(today),
@@ -391,7 +456,7 @@ export async function setWeightGoal(
     }
   );
   if (!result || !result.mutation) throw new NotFoundError("Profile not found");
-  return { goal: result.mutation, profile: result.profile };
+  return { goal: result.mutation, profile: result.profile, safety: safetyOf(plan) };
 }
 
 /**

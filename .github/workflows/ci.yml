@@ -53,7 +53,8 @@ jobs:
     # (empty, disposable) Postgres to do that. This container dies with the job.
     services:
       postgres:
-        image: postgres:16
+        # Same major version as Supabase production (Postgres 17).
+        image: postgres:17
         env:
           POSTGRES_PASSWORD: postgres
           # Create the `shadow` database at container init — the drift check
@@ -119,6 +120,13 @@ jobs:
         # code in the app. A broken formula turns CI red BEFORE it can ship
         # wrong calorie targets to users.
 
+      # Licence check: every package that ships with the app must be under a
+      # licence the project has approved (MIT, Apache-2.0, …). A GPL/AGPL or
+      # unlicensed package three levels deep in a dependency turns CI red here
+      # instead of being discovered after launch. Reads package-lock.json only.
+      - name: Licence check
+        run: npm run licenses:check
+
       # Step 8: Prisma schema validation
       - name: Validate Prisma schema
         run: npx prisma validate
@@ -146,6 +154,21 @@ jobs:
         # result against schema.prisma. Exit code 2 (= they disagree) fails CI.
         # This catches the classic mistake: editing schema.prisma and pushing
         # WITHOUT creating a migration — schema and database silently diverge.
+
+      # Step 9b: Integration tests against a real Postgres
+      # The unit step above skips these (no TEST_DATABASE_URL), so they used
+      # to never run in CI. Here every migration is applied to a fresh
+      # database and the suites exercise real transactions, locks and
+      # constraints: chat, workout set replay, insights.
+      - name: Integration tests
+        run: |
+          PGPASSWORD=postgres psql -h localhost -U postgres -c "CREATE DATABASE integration"
+          npx prisma migrate deploy
+          npx vitest run $(git ls-files '*.integration.test.ts')
+        env:
+          DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/integration"
+          DIRECT_URL: "postgresql://postgres:postgres@localhost:5432/integration"
+          TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/integration"
 
       # Step 10: Next.js build (the most thorough check)
       - name: Build

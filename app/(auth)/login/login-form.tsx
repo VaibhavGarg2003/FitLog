@@ -20,6 +20,9 @@ import {
   isTurnstileEnabled,
   type TurnstileFieldHandle,
 } from "@/components/auth/turnstile-field";
+import { announceAccountChange } from "@/lib/auth/account-local-data";
+import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-message";
+import { ResendConfirmation } from "@/components/auth/resend-confirmation";
 
 export function LoginForm() {
   const router = useRouter();
@@ -31,6 +34,8 @@ export function LoginForm() {
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when Supabase says the email was never confirmed: offer a new link.
+  const [unconfirmed, setUnconfirmed] = useState(false);
 
   // Sanitized — ?redirect=//evil.com must never survive a successful login
   const redirectTo = safeRedirectPath(searchParams.get("redirect"));
@@ -39,12 +44,15 @@ export function LoginForm() {
   const urlError =
     searchParams.get("error") === "auth_failed"
       ? "Google sign-in didn't complete. Please try again."
-      : null;
+      : searchParams.get("error") === "invite_only"
+        ? INVITE_ONLY_MESSAGE
+        : null;
 
   async function handleEmailLogin(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setUnconfirmed(false);
 
     if (isTurnstileEnabled && !captchaToken) {
       setError("Please complete the human verification.");
@@ -63,9 +71,13 @@ export function LoginForm() {
         }),
       });
 
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        code?: string;
+      };
 
       if (!res.ok) {
+        setUnconfirmed(data.code === "EMAIL_NOT_CONFIRMED");
         setError(data.error ?? "Invalid email or password");
         // Turnstile tokens are single-use — refresh after any failure.
         turnstileRef.current?.reset();
@@ -74,6 +86,8 @@ export function LoginForm() {
       }
 
       // Session cookies are httpOnly — set by the API. Navigate into the app.
+      // Other tabs may still show a previous account: have them reload.
+      announceAccountChange();
       router.push(redirectTo);
       router.refresh();
     } catch {
@@ -158,9 +172,14 @@ export function LoginForm() {
         </div>
 
         <div className="space-y-2">
-          <label htmlFor="password" className="text-sm text-text-secondary">
-            Password
-          </label>
+          <div className="flex items-baseline justify-between">
+            <label htmlFor="password" className="text-sm text-text-secondary">
+              Password
+            </label>
+            <Link href="/forgot-password" className="text-xs text-accent hover:underline">
+              Forgot password?
+            </Link>
+          </div>
           <div className="relative">
             <Lock
               className="absolute left-3 top-1/2 -translate-y-1/2 text-text-muted"
@@ -192,7 +211,7 @@ export function LoginForm() {
             <p>{error ?? urlError}</p>
             {/* Generic, non-enumerating hint: we never confirm whether the
                 email is Google-only, but we point the way if it is. */}
-            {error && (
+            {error && !unconfirmed && (
               <p className="text-text-muted text-xs">
                 Signed up with Google? Use{" "}
                 <span className="font-medium">Continue with Google</span> above.
@@ -200,6 +219,8 @@ export function LoginForm() {
             )}
           </div>
         )}
+
+        {unconfirmed && email && <ResendConfirmation email={email} />}
 
         <button
           type="submit"
@@ -218,7 +239,15 @@ export function LoginForm() {
       {/* Signup Link */}
       <p className="text-center text-text-secondary text-sm">
         Don&apos;t have an account?{" "}
-        <Link href="/signup" className="text-accent hover:underline">
+        <Link
+          // Keep where they were going (e.g. a shared plan) across to signup.
+          href={
+            searchParams.get("redirect")
+              ? `/signup?redirect=${encodeURIComponent(redirectTo)}`
+              : "/signup"
+          }
+          className="text-accent hover:underline"
+        >
           Sign up
         </Link>
       </p>

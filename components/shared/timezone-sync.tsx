@@ -32,6 +32,7 @@
 import { useEffect, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { deviceTimeZone } from "@/lib/utils/local-date";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export function TimezoneSync({
   savedTimeZone,
@@ -50,7 +51,7 @@ export function TimezoneSync({
     if (!device) return;
     sent.current = true;
 
-    fetch("/api/profile/preferences", {
+    apiFetch("/api/profile/preferences", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       // onlyIfUnset: the server re-checks atomically, so a second device or a

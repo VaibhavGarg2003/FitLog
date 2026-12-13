@@ -28,7 +28,20 @@
  */
 
 import { z } from "zod";
-import { isValidTimeZone } from "@/lib/utils/local-date";
+import { ageOn, isValidTimeZone } from "@/lib/utils/local-date";
+import { MAX_AGE, MIN_AGE } from "@/lib/legal/config";
+
+/** True for a YYYY-MM-DD string that names a day that actually exists. */
+function isCalendarDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(`${value}T00:00:00Z`);
+  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+/** Today's date in the zone furthest ahead (UTC+14), as YYYY-MM-DD. */
+function latestCalendarDayOnEarth(now: Date = new Date()): string {
+  return new Date(now.getTime() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 // ── Step 1: Identity ─────────────────────────────
 export const step1Schema = z.object({
@@ -42,13 +55,20 @@ export const step1Schema = z.object({
     // server computes age with pure calendar math (ageOn) that needs exactly
     // this shape — "05/10/1998" would be ambiguous anyway.
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter your date of birth")
+    // Adults only (MIN_AGE, see lib/legal/config.ts for why it is 18).
+    //
+    // This schema runs in the browser and on the server BEFORE the user's
+    // time zone is known, so it cannot know their exact calendar day. It
+    // measures against the latest day it could be anywhere on Earth (UTC+14),
+    // which never rejects someone on their real birthday. The exact check, on
+    // the user's own day, is in completeOnboarding (profile.service.ts).
     .refine((val) => {
-      const date = new Date(val);
-      const age = Math.floor(
-        (Date.now() - date.getTime()) / (365.25 * 24 * 60 * 60 * 1000)
-      );
-      return age >= 13 && age <= 120;
-    }, "You must be between 13 and 120 years old"),
+      // Every check runs even after an earlier one fails, and ageOn throws on
+      // a shape it cannot read. A real calendar day only ("2001-02-31" is not).
+      if (!isCalendarDay(val)) return false;
+      const age = ageOn(val, latestCalendarDayOnEarth());
+      return age >= MIN_AGE && age <= MAX_AGE;
+    }, `You must be at least ${MIN_AGE} years old to use FitLog`),
   sex: z.enum(["MALE", "FEMALE"]),
   // The user's time zone. Pre-filled from the device and shown so it can be
   // corrected; absent until the user changes it (the device's zone is used).
@@ -58,6 +78,18 @@ export const step1Schema = z.object({
     .max(64)
     .refine(isValidTimeZone, { message: "Pick a time zone from the list" })
     .optional(),
+  // Consent to the Terms and Privacy Policy, including processing the
+  // health-related data the next steps ask for. `literal(true)`: an unticked
+  // box, a missing field and `false` are all the same refusal. Asked here, not
+  // on the sign-up form, because "Continue with Google" never shows that form.
+  acceptedLegal: z.literal(true, {
+    error: "Please agree to the Terms and Privacy Policy to continue",
+  }),
+  // The version of the documents shown when the box was ticked. The server
+  // records agreement only if it is the CURRENT version (api/onboarding), so
+  // a wizard left open across a policy update cannot agree to documents the
+  // person never saw. Optional here only so older saved progress still parses.
+  legalVersion: z.string().max(20).optional(),
 });
 
 // ── Step 2: Body Measurements ────────────────────

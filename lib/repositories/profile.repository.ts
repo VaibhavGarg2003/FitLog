@@ -291,12 +291,33 @@ export async function getUserTimezone(userId: string): Promise<string | null> {
 export async function getAppShellProfile(userId: string) {
   const profile = await prisma.profile.findUnique({
     where: { userId },
-    select: { isOnboarded: true, timezone: true },
+    select: { isOnboarded: true, timezone: true, legalVersion: true },
   });
   return {
     isOnboarded: profile?.isOnboarded ?? false,
     timezone: profile?.timezone ?? null,
+    // Which Terms + Privacy Policy version the user agreed to (null = never).
+    legalVersion: profile?.legalVersion ?? null,
   };
+}
+
+/**
+ * Record that the user agreed to a version of the Terms + Privacy Policy.
+ *
+ * updateMany, not update: a user with no profile row yet (not onboarded) has
+ * nothing to stamp, and onboarding records consent itself. Returns whether a
+ * row was written so the caller can tell the two cases apart.
+ */
+export async function recordLegalAcceptance(
+  userId: string,
+  version: string,
+  acceptedAt: Date = new Date()
+): Promise<boolean> {
+  const result = await prisma.profile.updateMany({
+    where: { userId },
+    data: { legalVersion: version, legalAcceptedAt: acceptedAt },
+  });
+  return result.count > 0;
 }
 
 /**

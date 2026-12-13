@@ -13,7 +13,6 @@
  * lib/social/buddy-rules.ts; this file only reads and writes rows.
  */
 
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/supabase/prisma";
 import { lockActor, lockActorAndPair, type Tx } from "@/lib/repositories/social-locks";
 import type { BuddyRow, BuddyWrite } from "@/lib/social/buddy-rules";
@@ -116,12 +115,7 @@ export async function setInviteCode(userId: string, inviteCode: string) {
   return result.count > 0;
 }
 
-export function isUniqueViolation(error: unknown): boolean {
-  return (
-    error instanceof Prisma.PrismaClientKnownRequestError &&
-    error.code === "P2002"
-  );
-}
+export { isUniqueViolation } from "./prisma-errors";
 
 // ─── Locked relationship transactions ────────────────────────
 
@@ -345,9 +339,62 @@ export async function deleteRequestEventsBefore(cutoff: Date) {
 }
 
 /** Retention: reports (and their evidence snapshots) older than `cutoff`. */
-export async function deleteReportsBefore(cutoff: Date) {
+/**
+ * Retention: remove REVIEWED reports whose review is older than `cutoff`.
+ * OPEN reports are never deleted here — a report nobody has looked at must
+ * not expire unseen (launch audit N6/N7) — and neither is a report the owner
+ * put on legal hold.
+ */
+export async function deleteReviewedReportsBefore(cutoff: Date) {
   const result = await prisma.userReport.deleteMany({
-    where: { createdAt: { lt: cutoff } },
+    where: { status: "REVIEWED", reviewedAt: { lt: cutoff }, legalHold: false },
   });
   return result.count;
+}
+
+/** How many reports await review, and how old the oldest one is. */
+export async function openReportBacklog(): Promise<{ count: number; oldest: Date | null }> {
+  const [count, oldest] = await Promise.all([
+    prisma.userReport.count({ where: { status: "OPEN" } }),
+    prisma.userReport.findFirst({
+      where: { status: "OPEN" },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    }),
+  ]);
+  return { count, oldest: oldest?.createdAt ?? null };
+}
+
+/** The moderation queue for /admin: open reports first, oldest first. */
+export async function listReportsForReview(limit = 100) {
+  return prisma.userReport.findMany({
+    orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+    take: limit,
+    include: {
+      reporter: { select: { id: true, name: true } },
+      reportedUser: { select: { id: true, name: true } },
+    },
+  });
+}
+
+/** Put a report on legal hold (or release it). False if it does not exist. */
+export async function setReportLegalHold(reportId: string, hold: boolean): Promise<boolean> {
+  const { count } = await prisma.userReport.updateMany({
+    where: { id: reportId },
+    data: { legalHold: hold },
+  });
+  return count === 1;
+}
+
+/** Mark a report reviewed. False if it does not exist or was already reviewed. */
+export async function markReportReviewed(
+  reportId: string,
+  reviewerId: string,
+  resolution: string
+): Promise<boolean> {
+  const { count } = await prisma.userReport.updateMany({
+    where: { id: reportId, status: "OPEN" },
+    data: { status: "REVIEWED", reviewedAt: new Date(), reviewedBy: reviewerId, resolution },
+  });
+  return count === 1;
 }

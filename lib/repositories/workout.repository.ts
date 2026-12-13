@@ -43,6 +43,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/supabase/prisma";
 import {
+  DAILY_WRITE_LIMITS,
+  assertWithinBudget,
+  budgetWindowStart,
+  lockWriteBudget,
+} from "@/lib/repositories/write-budget";
+import {
   ConflictError,
   NotFoundError,
   ValidationError,
@@ -115,6 +121,24 @@ async function touchSessionActivity(tx: Tx, sessionId: string): Promise<void> {
   `;
 }
 
+// ── Daily write budgets (lib/repositories/write-budget.ts) ──────────────────
+
+async function assertSessionBudget(tx: Tx, userId: string): Promise<void> {
+  await lockWriteBudget(tx, userId, "workoutSessions");
+  const used = await tx.workoutSession.count({
+    where: { userId, createdAt: { gte: budgetWindowStart() } },
+  });
+  assertWithinBudget(used, 1, DAILY_WRITE_LIMITS.workoutSessions, "workouts");
+}
+
+async function assertSetBudget(tx: Tx, userId: string, adding: number): Promise<void> {
+  await lockWriteBudget(tx, userId, "workoutSets");
+  const used = await tx.exerciseSet.count({
+    where: { session: { userId }, createdAt: { gte: budgetWindowStart() } },
+  });
+  assertWithinBudget(used, adding, DAILY_WRITE_LIMITS.workoutSets, "sets");
+}
+
 /**
  * Create a new workout session (start of gym visit).
  */
@@ -126,15 +150,18 @@ export async function createSession(
     splitType?: "PPL" | "UPPER_LOWER" | "BRO" | "FULL_BODY" | "CUSTOM";
   }
 ) {
-  return prisma.workoutSession.create({
-    data: {
-      userId,
-      date: new Date(data.date),
-      mode: data.mode,
-      splitType: data.splitType,
-      status: "IN_PROGRESS",
-      startedAt: data.mode === "LIVE" ? new Date() : null,
-    },
+  return prisma.$transaction(async (tx) => {
+    await assertSessionBudget(tx, userId);
+    return tx.workoutSession.create({
+      data: {
+        userId,
+        date: new Date(data.date),
+        mode: data.mode,
+        splitType: data.splitType,
+        status: "IN_PROGRESS",
+        startedAt: data.mode === "LIVE" ? new Date() : null,
+      },
+    });
   });
 }
 
@@ -389,6 +416,9 @@ export async function addSet(
           });
           if (existing) return existing;
         }
+
+        // After the retry check: a replayed set must not count twice.
+        await assertSetBudget(tx, userId, 1);
 
         const agg = await tx.exerciseSet.aggregate({
           where: { sessionId, exerciseId: data.exerciseId },
@@ -1040,6 +1070,7 @@ export async function importWorkoutSets(
       let createdSession = false;
 
       if (!sessionId) {
+        await assertSessionBudget(tx, userId);
         const created = await tx.workoutSession.create({
           data: {
             userId,
@@ -1095,6 +1126,7 @@ export async function importWorkoutSets(
         baseMs: base,
       });
 
+      await assertSetBudget(tx, userId, rows.length);
       await tx.exerciseSet.createMany({ data: rows });
       await touchSessionActivity(tx, sessionId);
 

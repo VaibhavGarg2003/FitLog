@@ -57,7 +57,8 @@ export async function POST(request: NextRequest) {
         );
       }
       const result = await logFoodItem(userId, parsed.data);
-      return NextResponse.json(result, { status: 201 });
+      // 200 for a retry that was already logged, 201 for a new row.
+      return NextResponse.json(result, { status: "alreadyLogged" in result ? 200 : 201 });
     } else {
       const parsed = logCustomFoodSchema.safeParse(body);
       if (!parsed.success) {
@@ -70,7 +71,7 @@ export async function POST(request: NextRequest) {
         );
       }
       const result = await logCustomFood(userId, parsed.data);
-      return NextResponse.json(result, { status: 201 });
+      return NextResponse.json(result, { status: "alreadyLogged" in result ? 200 : 201 });
     }
   } catch (error) {
     return handleRouteError(error, "POST /api/nutrition/log");

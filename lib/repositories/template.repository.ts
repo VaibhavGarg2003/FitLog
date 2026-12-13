@@ -10,6 +10,14 @@
  */
 
 import { prisma } from "@/lib/supabase/prisma";
+import {
+  DAILY_WRITE_LIMITS,
+  TOTAL_LIMITS,
+  assertWithinBudget,
+  assertWithinTotal,
+  budgetWindowStart,
+  lockWriteBudget,
+} from "@/lib/repositories/write-budget";
 import type { Prisma } from "@prisma/client";
 
 /** One exercise inside a template's JSONB payload */
@@ -32,13 +40,25 @@ export async function createTemplate(
     exercises: TemplateExercise[];
   }
 ) {
-  return prisma.workoutTemplate.create({
-    data: {
-      userId,
-      name: data.name,
-      splitType: data.splitType ?? null,
-      exercises: data.exercises as unknown as Prisma.InputJsonValue,
-    },
+  return prisma.$transaction(async (tx) => {
+    // Same lock key as the Django share service's "copy a plan", so the
+    // template cap holds across both services.
+    await lockWriteBudget(tx, userId, "templates");
+    const total = await tx.workoutTemplate.count({ where: { userId } });
+    const today = await tx.workoutTemplate.count({
+      where: { userId, createdAt: { gte: budgetWindowStart() } },
+    });
+    assertWithinTotal(total, TOTAL_LIMITS.templates, "templates");
+    assertWithinBudget(today, 1, DAILY_WRITE_LIMITS.templates, "templates");
+
+    return tx.workoutTemplate.create({
+      data: {
+        userId,
+        name: data.name,
+        splitType: data.splitType ?? null,
+        exercises: data.exercises as unknown as Prisma.InputJsonValue,
+      },
+    });
   });
 }
 

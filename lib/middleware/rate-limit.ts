@@ -210,6 +210,25 @@ const handleLookupLimiter = (() => {
   });
 })();
 
+/**
+ * Account Export Rate Limiter
+ * ───────────────────────────
+ * 5 downloads per user per hour. An export reads every table the user owns,
+ * so it is the most expensive single request in the app; nobody needs more
+ * than a couple in a row. Fails open like the others: being unable to
+ * download your own data because Redis blipped would be the worse failure.
+ */
+const accountExportLimiter = (() => {
+  const redis = getRedis();
+  if (!redis) return null;
+
+  return new Ratelimit({
+    redis,
+    limiter: Ratelimit.slidingWindow(5, "1 h"),
+    prefix: "fitlog:account:export",
+  });
+})();
+
 export interface RateLimitResult {
   limited: boolean;
   remaining?: number;
@@ -279,4 +298,110 @@ export async function checkHandleLookupLimit(
   }
 
   return runLimit(handleLookupLimiter, userId, "handle lookup");
+}
+
+/**
+ * Check the "Download my data" limit.
+ *
+ * @returns { limited: false } if Redis is not configured (development mode)
+ */
+export async function checkAccountExportLimit(
+  userId: string
+): Promise<RateLimitResult> {
+  if (!accountExportLimiter) {
+    return { limited: false };
+  }
+
+  return runLimit(accountExportLimiter, userId, "account export");
+}
+
+// ─────────────────────────────────────────────────────────────
+// AUTH LIMITERS
+// ─────────────────────────────────────────────────────────────
+// Supabase rate-limits auth by IP, but every auth call reaches Supabase from
+// a Vercel server, so Supabase sees a handful of Vercel IPs instead of the
+// real visitors: its per-IP limits either trip for everyone at once or never.
+// These limits run HERE, where the real client IP is known.
+//
+// Two windows per action: one per client IP (stops one machine spraying many
+// accounts) and one per target identity (stops many machines hammering one
+// account). Emails are hashed before they become Redis keys, so the metering
+// store never holds an address.
+//
+// Fail-open like the rest of this file: if Redis is down, Supabase's own
+// limits and Turnstile still stand between an attacker and an account.
+
+export type AuthAction = "login" | "signup" | "recovery-email" | "password-change";
+
+const AUTH_WINDOWS: Record<
+  AuthAction,
+  { perIp: [number, `${number} ${"m" | "h"}`]; perIdentity: [number, `${number} ${"m" | "h"}`] }
+> = {
+  // A person mistyping their password a few times never gets near these.
+  login: { perIp: [30, "15 m"], perIdentity: [10, "15 m"] },
+  signup: { perIp: [10, "1 h"], perIdentity: [5, "1 h"] },
+  // Each one sends an email: keep them scarce (forgot password, resend link).
+  "recovery-email": { perIp: [10, "1 h"], perIdentity: [3, "1 h"] },
+  // Each attempt checks the current password, i.e. a password guess.
+  "password-change": { perIp: [20, "1 h"], perIdentity: [10, "1 h"] },
+};
+
+const authLimiters = (() => {
+  const redis = getRedis();
+  if (!redis) return null;
+
+  const make = (action: AuthAction, scope: "ip" | "id") => {
+    const [tokens, window] =
+      scope === "ip" ? AUTH_WINDOWS[action].perIp : AUTH_WINDOWS[action].perIdentity;
+    return new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(tokens, window),
+      prefix: `fitlog:auth:${action}:${scope}`,
+    });
+  };
+
+  const actions = Object.keys(AUTH_WINDOWS) as AuthAction[];
+  return Object.fromEntries(
+    actions.map((action) => [action, { ip: make(action, "ip"), id: make(action, "id") }])
+  ) as Record<AuthAction, { ip: Ratelimit; id: Ratelimit }>;
+})();
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Check an auth attempt against both of its windows.
+ *
+ * @param identity the email being signed into (any case) or the user id
+ * @returns limited when EITHER window is exhausted; `resetAt` is the later reset
+ */
+export async function checkAuthLimit(
+  action: AuthAction,
+  ip: string,
+  identity: string
+): Promise<RateLimitResult> {
+  if (!authLimiters) return { limited: false };
+
+  const limiters = authLimiters[action];
+  const identityKey = await sha256Hex(identity.trim().toLowerCase());
+  const [byIp, byIdentity] = await Promise.all([
+    runLimit(limiters.ip, ip, `auth ${action} (ip)`),
+    runLimit(limiters.id, identityKey, `auth ${action} (identity)`),
+  ]);
+
+  const limited = byIp.limited || byIdentity.limited;
+  const resets = [byIp.resetAt, byIdentity.resetAt].filter((d): d is Date => d != null);
+  return {
+    limited,
+    resetAt: resets.length ? new Date(Math.max(...resets.map((d) => d.getTime()))) : undefined,
+    metered: Boolean(byIp.metered && byIdentity.metered),
+  };
+}
+
+/** Seconds until a limited caller may retry (for the Retry-After header). */
+export function retryAfterSeconds(result: RateLimitResult): number {
+  if (!result.resetAt) return 60;
+  return Math.max(1, Math.ceil((result.resetAt.getTime() - Date.now()) / 1000));
 }

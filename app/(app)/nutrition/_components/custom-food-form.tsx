@@ -225,7 +225,7 @@ export function CustomFoodForm({
           type="button"
           onClick={handleSave}
           disabled={busy}
-          className="flex-1 py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+          className="flex-1 py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
         >
           {save.isPending ? "Saving..." : "Save macros"}
         </button>

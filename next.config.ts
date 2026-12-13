@@ -7,10 +7,35 @@
  * withSentryConfig wraps the standard config and:
  * 1. Uploads source maps to Sentry during `next build`
  *    (so Sentry can show readable stack traces, not minified code)
- * 2. Injects Sentry initialization code into the built app
+ * 2. Wraps the build for Sentry. Initialisation itself lives in
+ *    instrumentation.ts (server/edge) and instrumentation-client.ts (browser).
  */
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
+
+/**
+ * Page-wide Content-Security-Policy — the directives that need no nonce.
+ *
+ * A policy that also restricts SCRIPTS needs a fresh nonce per request for
+ * Next.js's inline scripts (and every page rendered dynamically), so script
+ * and style sources are deliberately left unrestricted here. What this does
+ * block, at no risk of breaking the app:
+ *   object-src 'none'      plugins (Flash-era embed tricks)
+ *   base-uri 'self'        an injected <base> re-pointing every relative URL
+ *   form-action 'self'     an injected form posting data to another site
+ *   frame-ancestors 'none' being framed (clickjacking; X-Frame-Options' successor)
+ *   frame-src              only Cloudflare Turnstile may be embedded
+ *   worker-src / manifest-src  service worker and manifest from our origin only
+ */
+const PAGE_CSP = [
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+  "frame-src https://challenges.cloudflare.com",
+  "worker-src 'self'",
+  "manifest-src 'self'",
+].join("; ");
 
 const nextConfig: NextConfig = {
   // ── Images ────────────────────────────────────────────
@@ -51,9 +76,8 @@ const nextConfig: NextConfig = {
   //                                  saying so blocks any injected script
   //                                  from asking for them
   //
-  // Deliberately NOT set: Content-Security-Policy. A strict CSP needs
-  // per-request nonces for Next.js inline scripts (middleware work); a lax
-  // one is security theater. Revisit as its own task, not a header drop.
+  //   Content-Security-Policy      → the parts that need no per-request
+  //                                  nonce (see PAGE_CSP below)
   async headers() {
     return [
       {
@@ -66,6 +90,7 @@ const nextConfig: NextConfig = {
             key: "Permissions-Policy",
             value: "camera=(), microphone=(), geolocation=()",
           },
+          { key: "Content-Security-Policy", value: PAGE_CSP },
         ],
       },
       // ── Service worker ──────────────────────────────────
@@ -105,6 +130,7 @@ export default withSentryConfig(nextConfig, {
   // Upload source maps so Sentry shows readable stack traces
   widenClientFileUpload: true,
 
-  // Disable Sentry telemetry (Sentry tracking itself — we don't need this)
-  disableLogger: true,
+  // Leave Sentry's own debug logging out of the bundle (replaces the
+  // deprecated `disableLogger`).
+  webpack: { treeshake: { removeDebugLogging: true } },
 });

@@ -27,6 +27,7 @@
 
 import { useState } from "react";
 import { useAIMealParser } from "@/lib/hooks/use-ai-meal-parser";
+import { AiInputNotice } from "@/components/shared/ai-input-notice";
 
 interface AIMealInputProps {
   date: string;
@@ -86,14 +87,16 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
             disabled={parser.isPending}
           />
 
+          <AiInputNotice />
+
           <div className="flex items-center justify-between">
             <p className="text-[10px] text-text-muted">
-              Powered by Gemini AI • Estimates may vary
+              AI estimate • Check it before you save
             </p>
             <button
               onClick={handleParse}
               disabled={text.trim().length < 3 || parser.isPending}
-              className="px-4 py-2 bg-gradient-to-r from-primary to-accent text-white text-sm font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-primary/20 transition-all duration-200"
+              className="px-4 py-2 bg-gradient-to-r from-primary to-accent text-background text-sm font-medium rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:shadow-lg hover:shadow-primary/20 transition-all duration-200"
             >
               {parser.isPending ? (
                 <span className="flex items-center gap-2">
@@ -129,7 +132,9 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
         <div className="space-y-2">
           <div className="bg-primary/10 border border-primary/20 rounded-lg p-3">
             <p className="text-sm font-medium text-primary mb-2">
-              ✅ Logged {parser.data.logged.length} item{parser.data.logged.length !== 1 ? "s" : ""} • {parser.data.totalCalories} kcal
+              {parser.data.alreadyLogged
+                ? "✅ This meal was already logged — nothing was added twice."
+                : `✅ Logged ${parser.data.logged.length} item${parser.data.logged.length !== 1 ? "s" : ""} • ${parser.data.totalCalories} kcal`}
             </p>
             <div className="space-y-1">
               {parser.data.logged.map((item, i) => (
@@ -162,7 +167,7 @@ export function AIMealInput({ date, mealType, onClose }: AIMealInputProps) {
             </div>
           </div>
           <p className="text-[10px] text-text-muted text-center">
-            via {parser.data.provider} • Auto-closing in 3s...
+            {parser.data.provider && <>via {parser.data.provider} • </>}Auto-closing in 3s...
           </p>
         </div>
       )}

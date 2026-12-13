@@ -95,7 +95,7 @@ export function ShareTemplateDialog({
               href={`https://wa.me/?text=${waText}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="block w-full text-center py-3 bg-[#25D366] text-white font-semibold rounded-xl hover:opacity-90 transition-opacity"
+              className="block w-full text-center py-3 bg-[#25D366] text-background font-semibold rounded-xl hover:opacity-90 transition-opacity"
             >
               Share on WhatsApp
             </a>
@@ -120,7 +120,7 @@ export function ShareTemplateDialog({
               type="button"
               onClick={handleCreate}
               disabled={createShare.isPending}
-              className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+              className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
             >
               {createShare.isPending
                 ? "Creating…"

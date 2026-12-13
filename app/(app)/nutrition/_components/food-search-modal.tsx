@@ -330,7 +330,7 @@ export function FoodSearchModal({
                         onClick={() => setScoopGrams(String(g))}
                         className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
                           scoopGramsNum === g
-                            ? "bg-primary text-white border-primary"
+                            ? "bg-primary text-background border-primary"
                             : "bg-surface border-border text-text-secondary hover:border-primary"
                         }`}
                       >
@@ -400,7 +400,7 @@ export function FoodSearchModal({
                 type="button"
                 onClick={handleLog}
                 disabled={logFood.isPending || quantityNum <= 0}
-                className="w-full py-3 bg-primary text-white font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
+                className="w-full py-3 bg-primary text-background font-semibold rounded-xl hover:bg-primary-hover disabled:opacity-50 transition-colors"
               >
                 {logFood.isPending ? "Logging..." : "Log Food"}
               </button>
@@ -467,7 +467,7 @@ export function FoodSearchModal({
                   <button
                     type="button"
                     onClick={handleParseWithAI}
-                    className="mx-auto px-5 py-3 bg-gradient-to-r from-primary to-accent text-white text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-primary/20 transition-all"
+                    className="mx-auto px-5 py-3 bg-gradient-to-r from-primary to-accent text-background text-sm font-semibold rounded-xl hover:shadow-lg hover:shadow-primary/20 transition-all"
                   >
                     ✨ Estimate &ldquo;{query}&rdquo; with AI
                   </button>
@@ -498,9 +498,15 @@ export function FoodSearchModal({
                 <div className="py-4 space-y-2">
                   <div className="bg-primary/10 border border-primary/20 rounded-xl p-3">
                     <p className="text-sm font-medium text-primary mb-2">
-                      ✅ Logged {aiParser.data.logged.length} item
-                      {aiParser.data.logged.length !== 1 ? "s" : ""} ·{" "}
-                      {aiParser.data.totalCalories} kcal
+                      {aiParser.data.alreadyLogged ? (
+                        "✅ This meal was already logged — nothing was added twice."
+                      ) : (
+                        <>
+                          ✅ Logged {aiParser.data.logged.length} item
+                          {aiParser.data.logged.length !== 1 ? "s" : ""} ·{" "}
+                          {aiParser.data.totalCalories} kcal
+                        </>
+                      )}
                     </p>
                     <div className="space-y-1">
                       {aiParser.data.logged.map((item, i) => (
@@ -522,7 +528,7 @@ export function FoodSearchModal({
                     </div>
                   </div>
                   <p className="text-[10px] text-text-muted text-center">
-                    via {aiParser.data.provider} · estimates may vary
+                    {aiParser.data.provider && <>via {aiParser.data.provider} · </>}estimates may vary
                   </p>
                 </div>
               )}

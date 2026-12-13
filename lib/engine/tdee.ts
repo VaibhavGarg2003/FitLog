@@ -340,6 +340,9 @@ export function calculateMacroSplit(
   };
 }
 
+/** Fastest gain we prescribe: beyond this, most of the extra weight is fat. */
+export const MAX_SAFE_GAIN_KG_PER_WEEK = 0.5;
+
 /**
  * Calculate required daily calorie deficit from a target weight and timeline.
  * (FIX 3 — replaces the static GOAL_ADJUSTMENTS approach for goal-driven users)
@@ -412,7 +415,7 @@ export function calculateGoalFromTimeline(input: {
   const floorGainWarning = (weeklyGainKg: number) =>
     `Your safe minimum of ${minSafeCalories.toLocaleString()} kcal/day is well above the ` +
     `${Math.round(tdee).toLocaleString()} kcal you're estimated to burn, so eating it means ` +
-    `gaining about ${weeklyGainKg.toFixed(2)} kg/week — faster than the 0.5 kg/week we ` +
+    `gaining about ${weeklyGainKg.toFixed(2)} kg/week — faster than the ${MAX_SAFE_GAIN_KG_PER_WEEK} kg/week we ` +
     `recommend. A longer timeline won't change this; a higher activity level would.`;
 
   // ── Maintenance ──────────────────────────────────────────
@@ -420,7 +423,7 @@ export function calculateGoalFromTimeline(input: {
     const targetCalories = Math.max(minSafeCalories, tdee);
     const liftedSurplus = targetCalories - tdee; // 0 unless the floor lifted it
     const weeklyChangeKg = (liftedSurplus * 7) / 7700;
-    const isSafe = weeklyChangeKg <= 0.5;
+    const isSafe = weeklyChangeKg <= MAX_SAFE_GAIN_KG_PER_WEEK;
 
     return {
       mode: "MAINTAIN",
@@ -439,13 +442,41 @@ export function calculateGoalFromTimeline(input: {
     const weightToGain = Math.abs(weightDelta);
     const totalSurplusNeeded = weightToGain * 7700;
     const requestedSurplus = totalSurplusNeeded / timelineDays;
+
+    // CEILING (the mirror of the loss guards): gaining faster than
+    // 0.5 kg/week adds fat, not muscle. Before this guard a 30-day deadline
+    // for +5 kg silently saved TDEE + 1,283 kcal/day with no warning. Now the
+    // request is refused the same way an unsafe loss is: the plan describes
+    // what was asked, but targetCalories is the fastest SAFE pace.
+    const maxSafeSurplus = (MAX_SAFE_GAIN_KG_PER_WEEK * 7700) / 7;
+    if (requestedSurplus > maxSafeSurplus) {
+      const safeTimelineDays = Math.ceil(totalSurplusNeeded / maxSafeSurplus);
+      const requestedWeeklyGainKg = (requestedSurplus * 7) / 7700;
+      // The safe pace may still sit under the floor for a very small user.
+      const safeTarget = Math.max(minSafeCalories, Math.round(tdee + maxSafeSurplus));
+      return {
+        mode: "AGGRESSIVE_WARNING",
+        dailyDeficit: -requestedSurplus,
+        targetCalories: safeTarget,
+        weeklyChangeKg: requestedWeeklyGainKg,
+        estimatedWeeks: timelineDays / 7,
+        isSafe: false,
+        warningMessage:
+          `That requires gaining ${requestedWeeklyGainKg.toFixed(2)} kg/week, faster than the ` +
+          `${MAX_SAFE_GAIN_KG_PER_WEEK} kg/week we recommend (most of the extra would be fat). ` +
+          `The shortest safe timeline for this goal is about ${Math.ceil(safeTimelineDays / 30)} months ` +
+          `(${Math.ceil(safeTimelineDays / 7)} weeks).`,
+        safeTimelineDays,
+      };
+    }
+
     // Never below the floor: lift the target if TDEE + surplus falls short.
     const floorApplied = tdee + requestedSurplus < minSafeCalories;
     // Floored: every number derives from the target actually prescribed.
     // Not floored: unchanged from before (requested surplus, requested timeline).
     const dailySurplus = floorApplied ? minSafeCalories - tdee : requestedSurplus;
     const weeklyGainKg = (dailySurplus * 7) / 7700;
-    const isSafe = weeklyGainKg <= 0.5;        // gaining more than 0.5kg/week = too fast
+    const isSafe = weeklyGainKg <= MAX_SAFE_GAIN_KG_PER_WEEK;
 
     return {
       mode: "GAIN_MUSCLE",
@@ -511,11 +542,15 @@ export function calculateGoalFromTimeline(input: {
       : `Your maintenance calories are already at your safe minimum, so this goal cannot be reached ` +
         `through diet alone. Increasing your activity level would raise the calories you can safely eat.`;
 
+    // Never hand back the unsafe number (FIX 5). Both guards bind the
+    // target: no deeper than the 1%-per-week rate, and never under the floor.
+    const rateLimitedTarget = Math.round(tdee - (maxSafeLossKgPerWeek * 7700) / 7);
+    const safeTarget = Math.max(minSafeCalories, targetCalories, rateLimitedTarget);
+
     return {
       mode: "AGGRESSIVE_WARNING",
       dailyDeficit,
-      // Clamp UP to the safe minimum — never hand back the unsafe number (FIX 5)
-      targetCalories: Math.max(minSafeCalories, targetCalories),
+      targetCalories: safeTarget,
       weeklyChangeKg: weeklyLossKg,
       estimatedWeeks: timelineDays / 7,
       isSafe: false,
