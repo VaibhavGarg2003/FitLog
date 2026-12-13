@@ -29,7 +29,9 @@
 -- HOW TO RUN — as `postgres` (SQL editor: replace :'backup_password' with a
 -- quoted password; see docs/BACKUP_AND_RESTORE.md):
 --
---   psql "$SUPERUSER_DIRECT_URL" --     -v backup_password="$(openssl rand -hex 32)" --     -f db/roles/006_backup_role.sql
+--   psql "$SUPERUSER_DIRECT_URL" \
+--     -v backup_password="$(openssl rand -hex 32)" \
+--     -f db/roles/006_backup_role.sql
 --
 -- Then store the SESSION-pooler URL as the GitHub secret BACKUP_DATABASE_URL:
 --   postgresql://fitlog_backup.<project-ref>:<password>@<pooler-host>:5432/postgres
