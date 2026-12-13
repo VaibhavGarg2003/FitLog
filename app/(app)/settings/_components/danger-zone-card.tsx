@@ -18,6 +18,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils/cn";
 import { useOutbox } from "@/lib/offline/outbox-provider";
 import { getOutboxStore } from "@/lib/offline/outbox-store";
+import { apiFetch } from "@/lib/api/api-fetch";
+import { announceAccountChange, clearAccountLocalData } from "@/lib/auth/account-local-data";
 
 export function DangerZoneCard() {
   const router = useRouter();
@@ -27,7 +29,7 @@ export function DangerZoneCard() {
   const { data, isLoading } = useQuery<{ deletionAvailable: boolean }>({
     queryKey: ["account", "deletion-available"],
     queryFn: async () => {
-      const res = await fetch("/api/account");
+      const res = await apiFetch("/api/account");
       if (!res.ok) throw new Error("Failed to load account settings");
       return res.json();
     },
@@ -58,7 +60,7 @@ export function DangerZoneCard() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/account", {
+      const res = await apiFetch("/api/account", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ confirm: "DELETE" }),
@@ -77,7 +79,9 @@ export function DangerZoneCard() {
       }
       // The account is gone, so its unsynced sets can never be saved.
       await getOutboxStore().clearUser(userId).catch(() => {});
+      clearAccountLocalData();
       queryClient.clear();
+      announceAccountChange();
       router.push("/login");
       router.refresh();
     } catch {

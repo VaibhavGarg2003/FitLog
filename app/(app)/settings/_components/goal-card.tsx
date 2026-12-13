@@ -20,6 +20,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useProfile } from "@/lib/hooks/use-profile";
 import { cn } from "@/lib/utils/cn";
 import { deviceTimeZone } from "@/lib/utils/local-date";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export function GoalCard() {
   const { data: profile } = useProfile();
@@ -61,7 +62,7 @@ export function GoalCard() {
     setSafetyNote("");
     try {
       // The server works out whether this is a loss, gain or hold goal.
-      const res = await fetch("/api/goals", {
+      const res = await apiFetch("/api/goals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -91,7 +92,7 @@ export function GoalCard() {
   async function remove() {
     setBusy(true);
     try {
-      const res = await fetch("/api/goals", {
+      const res = await apiFetch("/api/goals", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ timezone: deviceTimeZone() }),

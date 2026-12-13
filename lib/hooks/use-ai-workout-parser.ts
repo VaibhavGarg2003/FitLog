@@ -26,6 +26,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { WorkoutDraft } from "@/lib/services/ai-workout.service";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export interface ImportSetInput {
   weight?: number | null;
@@ -64,7 +65,7 @@ export interface ImportWorkoutResult {
 export function useParseWorkout() {
   return useMutation({
     mutationFn: async (text: string): Promise<WorkoutDraft> => {
-      const res = await fetch("/api/ai/parse-workout", {
+      const res = await apiFetch("/api/ai/parse-workout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),
@@ -107,7 +108,7 @@ export function useImportWorkout(date: string) {
     mutationFn: async (
       input: ImportWorkoutInput
     ): Promise<ImportWorkoutResult> => {
-      const res = await fetch("/api/workout/ai-import", {
+      const res = await apiFetch("/api/workout/ai-import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),

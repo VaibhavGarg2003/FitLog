@@ -26,6 +26,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 /**
  * After any change to a session or its sets: the Unfinished list, and the
@@ -43,7 +44,7 @@ export function useWorkoutsForDate(date: string) {
   return useQuery({
     queryKey: ["workout", "sessions", date],
     queryFn: async () => {
-      const res = await fetch(`/api/workout?date=${date}`);
+      const res = await apiFetch(`/api/workout?date=${date}`);
       if (!res.ok) throw new Error("Failed to fetch workouts");
       return res.json();
     },
@@ -59,7 +60,7 @@ export function useStartSession(date: string) {
       mode: "LIVE" | "RECALL";
       splitType?: string;
     }) => {
-      const res = await fetch("/api/workout", {
+      const res = await apiFetch("/api/workout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...data, date }),
@@ -89,7 +90,7 @@ export function useUpdateSet(date: string) {
       isWarmup?: boolean;
     }) => {
       const { sessionId, ...patch } = data;
-      const res = await fetch(`/api/workout/${sessionId}/sets`, {
+      const res = await apiFetch(`/api/workout/${sessionId}/sets`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
@@ -111,7 +112,7 @@ export function useDeleteSet(date: string) {
 
   return useMutation({
     mutationFn: async (data: { sessionId: string; setId: string }) => {
-      const res = await fetch(`/api/workout/${data.sessionId}/sets`, {
+      const res = await apiFetch(`/api/workout/${data.sessionId}/sets`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ setId: data.setId }),
@@ -139,7 +140,7 @@ export function useFinishSession(date: string) {
       notes?: string;
     }) => {
       const { sessionId, ...finishData } = data;
-      const res = await fetch(`/api/workout/${sessionId}/sets`, {
+      const res = await apiFetch(`/api/workout/${sessionId}/sets`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(finishData),
@@ -171,7 +172,7 @@ export function useCancelSession(date: string) {
 
   return useMutation({
     mutationFn: async (data: { sessionId: string }) => {
-      const res = await fetch(`/api/workout/${data.sessionId}/cancel`, {
+      const res = await apiFetch(`/api/workout/${data.sessionId}/cancel`, {
         method: "POST",
       });
       if (!res.ok) throw new Error("Failed to discard workout");
@@ -200,7 +201,7 @@ export function useUnfinishedSessions() {
   return useQuery({
     queryKey: ["workout", "unfinished"],
     queryFn: async () => {
-      const res = await fetch("/api/workout/unfinished");
+      const res = await apiFetch("/api/workout/unfinished");
       if (!res.ok) throw new Error("Failed to load unfinished workouts");
       return res.json();
     },
@@ -219,7 +220,7 @@ export function useDeleteSession(date: string) {
 
   return useMutation({
     mutationFn: async (data: { sessionId: string }) => {
-      const res = await fetch(`/api/workout/${data.sessionId}`, {
+      const res = await apiFetch(`/api/workout/${data.sessionId}`, {
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Failed to delete workout");

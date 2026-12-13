@@ -25,6 +25,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { MIN_AGE } from "@/lib/legal/config";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export function LegalUpdateBanner({
   currentVersion,
@@ -44,7 +45,7 @@ export function LegalUpdateBanner({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/account/consent", {
+      const res = await apiFetch("/api/account/consent", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ version: currentVersion }),

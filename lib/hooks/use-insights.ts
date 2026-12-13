@@ -23,6 +23,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useUserToday } from "@/components/shared/timezone-provider";
 import type { InsightsOverview, ReportView } from "@/lib/services/insight.service";
 import type { ProgressSummary, SummaryRange } from "@/lib/services/progress-summary.service";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 async function getJson<T>(res: Response): Promise<T> {
   const data = await res.json().catch(() => ({}));
@@ -34,7 +35,7 @@ export function useProgressSummary(range: SummaryRange) {
   const today = useUserToday();
   return useQuery<ProgressSummary>({
     queryKey: ["progress", "summary", range, today],
-    queryFn: async () => getJson(await fetch(`/api/progress/summary?range=${range}`)),
+    queryFn: async () => getJson(await apiFetch(`/api/progress/summary?range=${range}`)),
     staleTime: 60 * 1000,
     retry: 0,
   });
@@ -46,7 +47,7 @@ export function useInsights() {
   const today = useUserToday();
   return useQuery<InsightsOverview>({
     queryKey: insightsKey(today),
-    queryFn: async () => getJson(await fetch("/api/insights")),
+    queryFn: async () => getJson(await apiFetch("/api/insights")),
     staleTime: 60 * 1000,
     retry: 0,
     // Poll only while a report is being written somewhere.
@@ -65,7 +66,7 @@ export function useGenerateReport() {
   return useMutation<GenerateResponse, Error, { type: ReportView["type"]; regenerate?: boolean }>({
     mutationFn: async (vars) =>
       getJson(
-        await fetch("/api/insights/generate", {
+        await apiFetch("/api/insights/generate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(vars),

@@ -69,9 +69,17 @@ jobs:
           db_mb=$(jq -r '(.databaseBytes / 1048576 | floor)' "$body")
           echo "Chat tables: ${chat_mb} MB · whole database: ${db_mb} MB"
 
+          failed=0
           if jq -e '.overBudget == true' "$body" > /dev/null; then
-            echo "::error::Chat storage (${chat_mb} MB) is over budget. Shorten retention or set CHAT_WRITES_PAUSED=true on Vercel."
-            exit 1
+            echo "::error::Storage over budget (chat ${chat_mb} MB, database ${db_mb} MB of Supabase's 500 MB). Shorten retention, clean up, or set CHAT_WRITES_PAUSED=true on Vercel."
+            failed=1
           fi
 
-          echo "✅ Chat retention done"
+          open_reports=$(jq -r '.openReports // 0' "$body")
+          if jq -e '.reportsOverdue == true' "$body" > /dev/null; then
+            echo "::error::${open_reports} user report(s) waiting, the oldest for more than 24 hours. Review them on /admin."
+            failed=1
+          fi
+
+          if [ "$failed" = "1" ]; then exit 1; fi
+          echo "✅ Retention done · ${open_reports} open report(s)"

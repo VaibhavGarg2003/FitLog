@@ -20,6 +20,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export interface FoodResult {
   id: string;
@@ -45,7 +46,7 @@ export interface FoodResult {
 }
 
 async function searchFoods(query: string): Promise<FoodResult[]> {
-  const res = await fetch(
+  const res = await apiFetch(
     `/api/foods/search?q=${encodeURIComponent(query)}&limit=20`
   );
   if (!res.ok) throw new Error("Failed to search foods");

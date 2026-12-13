@@ -33,6 +33,7 @@ import {
 } from "@/components/shared/timezone-provider";
 import { timeZoneLabel } from "@/lib/utils/local-date";
 import { keepKey, shouldPromptTimezone } from "@/lib/utils/timezone-prompt-rules";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 /** When "Keep" was answered for `key` on this browser, if storage allows. */
 function storedKeepAt(key: string): number | null {
@@ -100,7 +101,7 @@ export function TimezonePrompt({ userId }: { userId: string }) {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/profile/preferences", {
+      const res = await apiFetch("/api/profile/preferences", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ timezone: deviceZone, expectedTimezone: savedTimeZone }),

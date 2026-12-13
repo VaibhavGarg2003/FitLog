@@ -18,6 +18,7 @@ import {
   InsightPlanPicker,
   type InsightPlan,
 } from "@/components/shared/insight-plan";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export function CoachCheckinsCard() {
   const { data: profile } = useProfile();
@@ -32,7 +33,7 @@ export function CoachCheckinsCard() {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/profile/preferences", {
+      const res = await apiFetch("/api/profile/preferences", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ insightPlan: next }),

@@ -918,6 +918,12 @@ model UserReport {
   // Copy of the reported message body at report time.
   status         ReportStatus @default(OPEN)
   createdAt      DateTime     @default(now()) @map("created_at")
+  // Moderation (the owner's /admin page). OPEN reports are never deleted
+  // automatically; REVIEWED ones are kept CHAT_REPORT_RETENTION_DAYS after
+  // reviewedAt (lib/legal/config.ts), then the nightly job removes them.
+  reviewedAt     DateTime?    @map("reviewed_at")
+  reviewedBy     String?      @map("reviewed_by") // admin user id
+  resolution     String?      @db.VarChar(500) // what was done, in plain words
 
   reporter     User? @relation("ReportsMade", fields: [reporterId], references: [id], onDelete: SetNull)
   reportedUser User? @relation("ReportsReceived", fields: [reportedUserId], references: [id], onDelete: SetNull)
@@ -925,6 +931,8 @@ model UserReport {
   @@index([reporterId, createdAt])
   @@index([reportedUserId])
   @@index([createdAt])
+  @@index([status, createdAt])
+  @@index([reviewedAt])
   @@map("user_reports")
 }
 
@@ -1071,4 +1079,44 @@ enum ReportReason {
 enum ReportStatus {
   OPEN
   REVIEWED
+}
+
+// ─────────────────────────────────────────────────────────────
+// PASSWORD RESET GRANTS
+// ─────────────────────────────────────────────────────────────
+// Proof that the current session came from a password-reset email link.
+// /auth/reset creates one after Supabase verifies the link; the reset form
+// spends it to set a new password WITHOUT the old one. Single use, 15 minutes.
+// Only the SHA-256 of the random grant token is stored; the token itself
+// lives in an httpOnly cookie scoped to /api/auth/password.
+//
+// user_id is the Supabase auth user id. No foreign key to `users`: someone
+// who signed up but never finished onboarding has no `users` row yet, and
+// they must still be able to reset a forgotten password.
+model PasswordResetGrant {
+  tokenHash String    @id @map("token_hash")
+  userId    String    @map("user_id")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_grants")
+}
+
+// ─────────────────────────────────────────────────────────────
+// BETA INVITES (invite-only signup)
+// ─────────────────────────────────────────────────────────────
+// While SIGNUP_MODE is "invite", only these addresses can create an account
+// (email signup, Google sign-in, or a direct Supabase API signup — all three
+// are checked; see lib/auth/beta-access.ts). Existing members are never
+// affected. The owner manages the list on /admin.
+model BetaInvite {
+  email     String   @id // stored trimmed + lower-case
+  note      String?  @db.VarChar(200)
+  invitedBy String?  @map("invited_by") // admin user id, null = added by SQL
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("beta_invites")
 }

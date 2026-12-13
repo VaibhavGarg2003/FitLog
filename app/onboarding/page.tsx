@@ -15,7 +15,9 @@
 
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { getAuthUserId } from "@/lib/supabase/server";
+import { getAuthUser, getAuthUserId } from "@/lib/supabase/server";
+import { mayJoin } from "@/lib/auth/beta-access";
+import { InviteOnlyNotice } from "./_components/invite-only-notice";
 import { isUserOnboarded } from "@/lib/repositories/profile.repository";
 import { OnboardingShell } from "./_components/onboarding-shell";
 
@@ -32,6 +34,13 @@ export default async function OnboardingPage() {
   const onboarded = await isUserOnboarded(userId);
   if (onboarded) {
     redirect("/dashboard");
+  }
+
+  // Invite-only beta: an uninvited newcomer sees why, instead of a wizard
+  // whose final step would be refused (lib/auth/beta-access.ts).
+  const user = await getAuthUser();
+  if (!user || !(await mayJoin(user))) {
+    return <InviteOnlyNotice />;
   }
 
   // userId lets the wizard confirm that any progress restored from

@@ -12,11 +12,19 @@
  * link callback redirects back with.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Globe, Lock, Check } from "lucide-react";
 import { cn } from "@/lib/utils/cn";
+import { PASSWORD_RULE_TEXT, passwordProblem } from "@/lib/auth/password-policy";
+import {
+  TurnstileField,
+  isTurnstileEnabled,
+  type TurnstileFieldHandle,
+} from "@/components/auth/turnstile-field";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface Identities {
   email: string | null;
@@ -33,7 +41,7 @@ export function SigninMethodsCard() {
   const { data } = useQuery<Identities>({
     queryKey: ["auth-identities"],
     queryFn: async () => {
-      const res = await fetch("/api/auth/identities");
+      const res = await apiFetch("/api/auth/identities");
       if (!res.ok) throw new Error("Failed to load sign-in methods");
       return res.json();
     },
@@ -68,12 +76,17 @@ export function SigninMethodsCard() {
   const [pw, setPw] = useState("");
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState("");
+  // CHANGE mode checks the current password, which is a password sign-in, so
+  // it needs a fresh Turnstile token like the login form does.
+  const turnstileRef = useRef<TurnstileFieldHandle>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
 
   const hasPassword = data?.hasPassword ?? false;
 
   async function savePassword() {
-    if (pw.length < 6) {
-      setPwMsg("Password must be at least 6 characters.");
+    const problem = passwordProblem(pw);
+    if (problem) {
+      setPwMsg(problem);
       return;
     }
     if (hasPassword && !currentPw) {
@@ -83,18 +96,23 @@ export function SigninMethodsCard() {
     setPwBusy(true);
     setPwMsg("");
     try {
-      const res = await fetch("/api/auth/password", {
+      const res = await apiFetch("/api/auth/password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(
           hasPassword
-            ? { currentPassword: currentPw, password: pw }
+            ? {
+                currentPassword: currentPw,
+                password: pw,
+                ...(captchaToken ? { captchaToken } : {}),
+              }
             : { password: pw }
         ),
       });
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setPwMsg(`❌ ${body.error ?? "Could not save password. Try again."}`);
+        turnstileRef.current?.reset(); // tokens are single-use
         return;
       }
       setPwMsg(
@@ -162,6 +180,7 @@ export function SigninMethodsCard() {
               onChange={(e) => setCurrentPw(e.target.value)}
               placeholder="Current password"
               autoComplete="current-password"
+              aria-label="Current password"
               className="w-full p-2.5 bg-background border border-border rounded-lg text-sm text-text-primary focus:border-primary focus:outline-none"
             />
           )}
@@ -169,14 +188,24 @@ export function SigninMethodsCard() {
             type="password"
             value={pw}
             onChange={(e) => setPw(e.target.value)}
-            placeholder="New password (min 6 chars)"
+            placeholder="New password"
             autoComplete="new-password"
+            aria-label="New password"
             className="w-full p-2.5 bg-background border border-border rounded-lg text-sm text-text-primary focus:border-primary focus:outline-none"
           />
+          <p className="text-xs text-text-muted">{PASSWORD_RULE_TEXT}</p>
+          {hasPassword && (
+            <>
+              <TurnstileField ref={turnstileRef} onToken={setCaptchaToken} />
+              <Link href="/forgot-password" className="block text-xs text-accent hover:underline">
+                Forgot your current password?
+              </Link>
+            </>
+          )}
           <button
             type="button"
             onClick={savePassword}
-            disabled={pwBusy}
+            disabled={pwBusy || (hasPassword && isTurnstileEnabled && !captchaToken)}
             className="w-full py-2 rounded-lg text-sm font-semibold bg-primary text-white hover:bg-primary-hover transition-colors disabled:opacity-50"
           >
             {pwBusy ? "Saving..." : hasPassword ? "Update password" : "Save password"}
@@ -203,7 +232,7 @@ export function SigninMethodsCard() {
         )}
       </div>
 
-      {pwMsg && <p className="text-xs text-text-muted">{pwMsg}</p>}
+      {pwMsg && <p role="status" className="text-xs text-text-muted">{pwMsg}</p>}
 
       {data && !data.hasGoogle && (
         <p className="text-xs text-text-muted">

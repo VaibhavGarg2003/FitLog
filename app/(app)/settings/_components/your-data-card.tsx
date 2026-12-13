@@ -18,6 +18,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Download } from "lucide-react";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 function fileNameFrom(header: string | null): string {
   const match = header ? /filename="([^"]+)"/.exec(header) : null;
@@ -32,7 +33,7 @@ export function YourDataCard() {
     setBusy(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/account/export", { cache: "no-store" });
+      const res = await apiFetch("/api/account/export", { cache: "no-store" });
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(body?.error ?? "Could not prepare your data. Please try again.");

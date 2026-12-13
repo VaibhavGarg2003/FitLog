@@ -16,6 +16,7 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/utils/constants";
 import {
   AI_PROVIDERS,
+  BACKUP_RETENTION_DAYS,
   MIN_AGE,
   OPERATOR_COUNTRY,
   OPERATOR_NAME,
@@ -222,9 +223,10 @@ export default function PrivacyPage() {
           removed from the live database straight away. Chats you were part of are
           removed for both people. A report someone made about you, or that you
           made, is kept with the link to your account removed until its own time
-          limit. Copies may
-          remain in a provider’s backups or logs for a short time before they are
-          overwritten.
+          limit, because the law can require such records to be preserved.
+          Copies may remain in our encrypted backups for up to{" "}
+          {BACKUP_RETENTION_DAYS} days, and in a provider’s logs for a short time,
+          before they are overwritten.
         </p>
       </Section>
 

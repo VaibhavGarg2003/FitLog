@@ -13,6 +13,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 export interface MyShareLink {
   slug: string;
@@ -38,7 +39,7 @@ export function useMyShares(enabled = true) {
   return useQuery<MyShareLink[]>({
     queryKey: SHARES_KEY,
     queryFn: async () => {
-      const res = await fetch("/api/share");
+      const res = await apiFetch("/api/share");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load shared links");
       return data.links ?? [];
@@ -52,7 +53,7 @@ export function useCreateShare() {
   const queryClient = useQueryClient();
   return useMutation<{ slug: string }, Error, { templateId: string; title?: string }>({
     mutationFn: async (input) => {
-      const res = await fetch("/api/share", {
+      const res = await apiFetch("/api/share", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
@@ -71,7 +72,7 @@ export function useRevokeShare() {
   const queryClient = useQueryClient();
   return useMutation<unknown, Error, string>({
     mutationFn: async (slug) => {
-      const res = await fetch(`/api/share/${encodeURIComponent(slug)}`, {
+      const res = await apiFetch(`/api/share/${encodeURIComponent(slug)}`, {
         method: "DELETE",
       });
       const data = await res.json();
@@ -92,7 +93,7 @@ export function useCopyShare() {
     string
   >({
     mutationFn: async (slug) => {
-      const res = await fetch(`/api/share/${encodeURIComponent(slug)}/copy`, {
+      const res = await apiFetch(`/api/share/${encodeURIComponent(slug)}/copy`, {
         method: "POST",
       });
       const data = await res.json();

@@ -39,6 +39,7 @@ import { signOutClient } from "@/lib/offline/sign-out";
 import { useOutbox } from "@/lib/offline/outbox-provider";
 import { cn } from "@/lib/utils/cn";
 import { deviceTimeZone } from "@/lib/utils/local-date";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 const ACTIVITY_OPTIONS = [
   { value: "SEDENTARY", label: "Sedentary", desc: "Desk job, no exercise" },
@@ -72,10 +73,10 @@ export default function SettingsPage() {
 
   async function handleSignOut() {
     setSigningOut(true);
-    // Server clears httpOnly session cookies; the helper also warns about
-    // sets not yet synced and clears cached query data for the next user.
-    const signedOut = await signOutClient(userId, queryClient);
-    if (!signedOut) {
+    // Warns about unsynced sets, clears this account's data from the
+    // browser, and stays put (after telling the user) if logout failed.
+    const result = await signOutClient(userId, queryClient);
+    if (result !== "signed-out") {
       setSigningOut(false);
       return;
     }
@@ -106,7 +107,7 @@ export default function SettingsPage() {
     setMessage("");
 
     try {
-      const res = await fetch("/api/profile", {
+      const res = await apiFetch("/api/profile", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

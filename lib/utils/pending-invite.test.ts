@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isInvitePath, pendingInvitePath } from "./pending-invite";
+import { isInvitePath, isReturnPath, pendingInvitePath } from "./pending-invite";
 
 const CODE = "AbCdEfGhIjKlMnOpQrSt_-";
 
@@ -20,6 +20,15 @@ describe("pending invite path", () => {
       `/buddies/invite/${CODE}?x=1`,
       "/buddies/invite/short",
     ]) {
+      expect(pendingInvitePath(bad)).toBeNull();
+    }
+  });
+
+  it("also remembers a shared-plan path (launch audit: signup lost it)", () => {
+    expect(isReturnPath("/s/AbCdEfGh123")).toBe(true);
+    expect(pendingInvitePath("/s/AbCdEfGh123")).toBe("/s/AbCdEfGh123");
+    expect(isInvitePath("/s/AbCdEfGh123")).toBe(false);
+    for (const bad of ["/s/", "/s/a", "/s/AbCdEfGh123/x", "/s/AbCd?x=1", "/s/../dashboard"]) {
       expect(pendingInvitePath(bad)).toBeNull();
     }
   });

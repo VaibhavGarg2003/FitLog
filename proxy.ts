@@ -31,9 +31,14 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import {
+  ACCOUNT_CHANGED_HEADER,
+  isExpectedUserMismatch,
+} from "@/lib/utils/expected-user";
+import {
   PENDING_INVITE_COOKIE,
   PENDING_INVITE_MAX_AGE,
   isInvitePath,
+  isReturnPath,
 } from "@/lib/utils/pending-invite";
 
 // Routes that require authentication
@@ -46,6 +51,9 @@ const PROTECTED_ROUTES = [
   "/onboarding",
   "/chat",
   "/buddies",
+  "/admin",
+  // Reached signed in, straight from a reset email link (/auth/reset).
+  "/reset-password",
 ];
 
 // Routes that logged-in users should NOT see.
@@ -69,10 +77,19 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith(route)
   );
 
-  // A buddy invite must survive signup → onboarding (lib/utils/pending-invite).
+  // A buddy invite or shared plan must survive signup → onboarding
+  // (lib/utils/pending-invite): remember it when an invite page is opened, or
+  // when signup/login is opened with ?redirect=<invite or shared plan>.
+  const redirectParam = request.nextUrl.searchParams.get("redirect") ?? "";
+  const returnPath = isInvitePath(pathname)
+    ? pathname
+    : (pathname === "/signup" || pathname === "/login") && isReturnPath(redirectParam)
+      ? redirectParam
+      : null;
+
   const rememberInvite = (response: NextResponse) => {
-    if (isInvitePath(pathname)) {
-      response.cookies.set(PENDING_INVITE_COOKIE, pathname, {
+    if (returnPath) {
+      response.cookies.set(PENDING_INVITE_COOKIE, returnPath, {
         path: "/",
         httpOnly: true,
         sameSite: "lax",
@@ -82,6 +99,19 @@ export async function proxy(request: NextRequest) {
     }
     return response;
   };
+
+  // Step 3a: A tab may only act as the account it was opened for
+  // (lib/utils/expected-user.ts). Checked here once for every API route.
+  if (
+    pathname.startsWith("/api/") &&
+    user &&
+    isExpectedUserMismatch(request.headers, user.sub)
+  ) {
+    return NextResponse.json(
+      { error: "Signed in as a different user" },
+      { status: 401, headers: { [ACCOUNT_CHANGED_HEADER]: "1" } }
+    );
+  }
 
   // Step 3: Enforce auth rules
   if (isProtectedRoute && !user) {

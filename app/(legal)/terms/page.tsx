@@ -240,7 +240,7 @@ export default function TermsPage() {
         </Bullets>
         <p>
           Your complaint will be acknowledged within 24 hours and resolved within
-          15 days. Complaints about content that exposes a person’s private body
+          7 days. Complaints about content that exposes a person’s private body
           or shows them in a sexual act, or that impersonates them, will be acted
           on within 24 hours.
         </p>

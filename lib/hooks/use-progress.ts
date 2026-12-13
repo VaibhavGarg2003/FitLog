@@ -9,6 +9,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface ProgressData {
   history: { date: string; weightKg: number; notes?: string }[];
@@ -39,7 +40,7 @@ export function useProgressData() {
   return useQuery<ProgressData>({
     queryKey: ["progress", "weight"],
     queryFn: async () => {
-      const res = await fetch("/api/progress/weight");
+      const res = await apiFetch("/api/progress/weight");
       if (!res.ok) throw new Error("Failed to fetch progress");
       return res.json();
     },
@@ -56,7 +57,7 @@ export function useLogWeight() {
       date?: string;
       notes?: string;
     }) => {
-      const res = await fetch("/api/progress/weight", {
+      const res = await apiFetch("/api/progress/weight", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),

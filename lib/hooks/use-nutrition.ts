@@ -13,6 +13,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface MealFood {
   id: string;
@@ -43,7 +44,7 @@ export function useMealsForDate(date: string) {
   return useQuery<MealEntry[]>({
     queryKey: ["nutrition", "meals", date],
     queryFn: async () => {
-      const res = await fetch(`/api/nutrition/daily?date=${date}&full=true`);
+      const res = await apiFetch(`/api/nutrition/daily?date=${date}&full=true`);
       if (!res.ok) throw new Error("Failed to fetch meals");
       return res.json();
     },
@@ -71,7 +72,7 @@ export function useLogFood(date: string) {
       carbs?: number;
       fat?: number;
     }) => {
-      const res = await fetch("/api/nutrition/log", {
+      const res = await apiFetch("/api/nutrition/log", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
@@ -97,7 +98,7 @@ export function useDeleteFood(date: string) {
     mutationFn: async (mealFoodId: string) => {
       // id in the URL, not a DELETE body — proxies/caches may drop DELETE
       // bodies, and a resource identifier belongs in the path anyway.
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/nutrition/log/${encodeURIComponent(mealFoodId)}`,
         { method: "DELETE" }
       );

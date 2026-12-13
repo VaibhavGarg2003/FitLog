@@ -22,6 +22,7 @@ import { onboardingSchema } from "@/lib/validators/onboarding.schema";
 import { timezoneSchema } from "@/lib/validators/api.schema";
 import { completeOnboarding } from "@/lib/services/profile.service";
 import { handleRouteError } from "@/lib/utils/errors";
+import { INVITE_ONLY_MESSAGE, mayJoin } from "@/lib/auth/beta-access";
 
 export async function POST(request: NextRequest) {
   try {
@@ -36,6 +37,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Unauthorized" },
         { status: 401 }
+      );
+    }
+
+    // 1b. Invite-only beta: the backstop for accounts created outside our
+    //     signup route (e.g. straight through Supabase's public API).
+    if (!(await mayJoin(user))) {
+      return NextResponse.json(
+        { code: "INVITE_ONLY", error: INVITE_ONLY_MESSAGE },
+        { status: 403 }
       );
     }
 

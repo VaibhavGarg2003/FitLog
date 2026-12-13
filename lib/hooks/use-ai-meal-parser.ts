@@ -18,6 +18,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { apiFetch } from "@/lib/api/api-fetch";
 
 interface ParseMealInput {
   text: string;
@@ -43,7 +44,7 @@ export function useAIMealParser(date: string) {
 
   return useMutation({
     mutationFn: async (input: ParseMealInput): Promise<ParseMealResult> => {
-      const res = await fetch("/api/ai/parse-meal", {
+      const res = await apiFetch("/api/ai/parse-meal", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
